@@ -112,7 +112,7 @@ title: 待补标题
 trigger:
   kind: manual
 concurrency:
-  maxConcurrentNodes: 1
+  maxConcurrentSessions: 2
   sharedLevel: serial
 onFailure: abort
 budget:

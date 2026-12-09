@@ -3,7 +3,7 @@ version: 1
 schemaVersion: 1
 title: 有父节点却没写进 needs
 trigger: { kind: manual }
-concurrency: { maxConcurrentNodes: 1, sharedLevel: serial }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
 onFailure: abort
 budget: { tokens: 1000, wallMs: 1000, diskBytes: 1000 }
 nodes:

@@ -72,14 +72,21 @@
 
 ### 2.4 防爆
 
-| 闸            | 默认                             | 落点                                             |
-| ------------- | -------------------------------- | ------------------------------------------------ |
-| 全 run 节点数 | 50                               | 运行期计数，超了 spawn 返回 `node-limit-reached` |
-| 单父节点子数  | 8                                | spawn 时判                                       |
-| 深度          | 4                                | spawn 时判，超了返回 `depth-limit-reached`       |
-| 并发          | `concurrency.maxConcurrentNodes` | 提交即排队，不拒绝                               |
+节点便宜、会话贵，所以**节点数和会话数是两个独立旋钮**，别混成一个。
 
-上限撞到是**返回值**，不是异常：父节点看到 `node-limit-reached` 还能自己收尾写 summary。
+| 闸            | 值                                    | 撞到会怎样                                               |
+| ------------- | ------------------------------------- | -------------------------------------------------------- |
+| 全 run 节点数 | `MAX_NODES=500`（>100 仅警告）        | 运行期计数，超了 spawn 返回 `node-limit-reached`         |
+| 单父节点子数  | `MAX_CHILDREN=8`                      | spawn 返回 `children-limit-reached`                      |
+| 深度          | `MAX_DEPTH=4`                         | spawn 返回 `depth-limit-reached`                         |
+| 全 run 会话数 | `MAX_SESSIONS_PER_RUN=200`            | 只有 `agent` 计；超了 spawn 返回 `session-limit-reached` |
+| 会话并发      | `concurrency.maxConcurrentSessions=4` | 排队，不拒绝；硬顶 16                                    |
+
+三条原则：
+
+- **只有 `agent` 占会话配额**。`tool` 在宿主进程内直接调，`join` 就是一次就绪判定，二者都零 token。
+- 上限撞到是**返回值**，不是异常：父节点看到 `node-limit-reached` / `session-limit-reached` 还能自己收尾写 summary。
+- 并发给 4 的依据是实测：本机 vLLM 上 3 题并发每轮 19.4s、单跑约 5s，几乎线性劣化。它买的是"不被一个慢节点卡死"，不是吞吐；换远端 API 才值得开到 16。
 
 ### 2.5 回放
 
@@ -91,22 +98,25 @@
 
 ### 2.6 lint 降级（诚实版）
 
-| 项               | 静态图 | 有动态的图                   |
-| ---------------- | ------ | ---------------------------- |
-| 契约四段         | 拒     | 拒（spawn 时也再验一次）     |
-| 包大小           | 拒     | 拒（spawn 时）               |
-| 缺输入           | 拒     | 只能验字面量 id              |
-| `needs` 指向存在 | 拒     | 字面量拒；运行期 id 只验形状 |
-| 节点总数         | 拒     | 警告，不给硬结论             |
-| 深度             | 拒     | 只验静态链                   |
+| 项               | 静态图                 | 有动态的图                   |
+| ---------------- | ---------------------- | ---------------------------- |
+| 契约四段         | 拒                     | 拒（spawn 时也再验一次）     |
+| 包大小           | 拒                     | 拒（spawn 时）               |
+| 缺输入           | 拒                     | 只能验字面量 id              |
+| `needs` 指向存在 | 拒                     | 字面量拒；运行期 id 只验形状 |
+| 节点总数         | 拒（>500）             | 警告，不给硬结论             |
+| 会话配额         | 按 static agent 数预警 | 只能运行期计数               |
+| 深度             | 拒                     | 只验静态链                   |
 
 ### 2.7 契约与代码改动
 
 - `NodeId` 允许 `a/b-1` 形态；新增 `isNodeId`，静态 id 仍用 `isSlug`。
 - `Node.spawnedBy?: NodeId`（运行期节点必填，手写节点为空）。
+- `SpawnRequest.kind: 'agent' | 'tool' | 'join'`；只有 `agent` 占会话配额。
 - `RunRequest` 增 `spawnedBy?`；`RunCtx` 增 `spawn(req): Promise<SpawnResult>`。
 - board 事件增 `node-requested` / `node-spawned`。
-- `MAX_NODES` 检查从 `compile` 挪到调度器；`compile` 只警告。
+- `MAX_NODES` 从 50 放到 500（>100 只 warn）；新增 `MAX_SESSIONS_PER_RUN=200`、`MAX_CONCURRENT_SESSIONS=16`、`DEFAULT_CONCURRENT_SESSIONS=4`。`MAX_NODES` 检查从 `compile` 挪到调度器；`compile` 只发警告。
+- `concurrency.maxConcurrentNodes` **改名** `concurrency.maxConcurrentSessions`（旧名会让人以为节点稀缺）。
 
 ## 3. 后果
 
@@ -115,7 +125,7 @@
   - 调度器形态变复杂：边跑边扩，全图计划不可预计算。
   - lint 的保护力下降，更多错误只能在跑的时候发现（靠 spawn 时即时校验补）。
   - 回放要与 spawn 日志强绑定，日志损坏即不可回放。
-  - 一个乱 spawn 的父节点能耗掉整个 run 的预算（有 MAX_NODES 和 `maxChildren` 兜，但仍然是风险）。
+  - 一个乱 spawn 的父节点能耗掉整个 run 的会话配额（有 `MAX_SESSIONS_PER_RUN`、`MAX_CHILDREN`、`MAX_NODES` 三层兜，但仍然是风险）。
   - 节点 id 不再是 yaml 里能一眼看全的东西，`trace` 必须能按 spawner 归组。
 
 ## 4. 复核触发条件

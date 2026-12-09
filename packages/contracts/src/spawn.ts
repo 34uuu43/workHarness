@@ -13,6 +13,7 @@ export type SpawnRejection =
   | 'node-limit-reached'
   | 'children-limit-reached'
   | 'depth-limit-reached'
+  | 'session-limit-reached'
   | 'bad-name'
   | 'input-missing'
   | 'unknown-input'
@@ -21,7 +22,8 @@ export type SpawnRejection =
 export interface SpawnRequest {
   /** 参与 id 的 slug（`<spawner>/<name>-<n>`），不是 nodeId。 */
   readonly name: string
-  readonly kind: 'agent' | 'tool'
+  /** `agent` 要会话配额；`tool`/`join` 在本进程跑，不占配额。 */
+  readonly kind: 'agent' | 'tool' | 'join'
   readonly contract: NodeContract
   readonly inputs?: readonly InputSpec[]
   /** 必须含 summary.md，与静态节点同规。 */

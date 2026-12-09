@@ -54,6 +54,29 @@ describe('YAML 严格模式', () => {
   })
 })
 
+describe('并发只按会话算', () => {
+  const withSessions = (value: string): string => {
+    const { text } = fixture('valid.yaml')
+    return text.replace('maxConcurrentSessions: 2', `maxConcurrentSessions: ${value}`)
+  }
+  const { file } = fixture('valid.yaml')
+
+  it('缺 maxConcurrentSessions 报 bad-concurrency', () => {
+    const text = withSessions('2').replace(/ *maxConcurrentSessions: 2\r?\n/, '')
+    const hit = lint(text, file).findings.find((f) => f.code === 'bad-concurrency')
+    expect(hit?.path).toBe('concurrency.maxConcurrentSessions')
+  })
+
+  it('超过本机默认给 warn，超过硬顶给 error', () => {
+    expect(lint(withSessions('8'), file).findings.map((f) => f.code)).toContain(
+      'session-budget-high',
+    )
+    const hard = lint(withSessions('99'), file).findings.filter((f) => f.code === 'bad-concurrency')
+    expect(hard).toHaveLength(1)
+    expect(hard[0]!.level).toBe('error')
+  })
+})
+
 describe('结构与契约规则各自拦得住', () => {
   it('未知字段：顶层与节点内都报，且行号指向字段本身', () => {
     const { findings, text } = codes('unknown-field.yaml')
@@ -108,7 +131,7 @@ version: 1
 schemaVersion: 1
 title: 文本层
 trigger: { kind: manual }
-concurrency: { maxConcurrentNodes: 1, sharedLevel: serial }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
 onFailure: abort
 budget: { tokens: 1000, wallMs: 1000, diskBytes: 1000 }
 nodes:

@@ -3,8 +3,18 @@ import type { Budget } from './executor.ts'
 import type { GraphId, NodeId } from './ids.ts'
 import type { PackOrigin } from './packet.ts'
 
-/** 首版硬上限：超了拒跑，而不是硬撑到调度器崩塌。 */
-export const MAX_NODES = 50
+/**
+ * 首版硬上限。节点很便宜（一个目录 + 一次复制），所以放得宽；
+ * 稀缺资源是会话，配额在 MAX_SESSIONS_PER_RUN / MAX_CONCURRENT_SESSIONS。
+ */
+export const MAX_NODES = 500
+/** 超过这个数就提醒：审阅与遍历开始变贵，但还能跑。 */
+export const MAX_NODES_WARN = 100
+/** 一次 run 累计能开多少会话。会话是钱，用条数当预算代理。 */
+export const MAX_SESSIONS_PER_RUN = 200
+/** 同时在跑的会话数硬顶；默认值由 concurrency 策略给。 */
+export const MAX_CONCURRENT_SESSIONS = 16
+export const DEFAULT_CONCURRENT_SESSIONS = 4
 export const MAX_DEPTH = 4
 
 export class GraphSizeError extends Error {
@@ -32,7 +42,11 @@ export function assertDepth(depth: number): void {
 }
 
 export interface ConcurrencyPolicy {
-  readonly maxConcurrentNodes: number
+  /**
+   * 同时在跑的**会话**数。只有 `agent` 节点占会话；`tool`/`join` 在本进程跑，
+   * 不受这个数限制 —— 节点数不是稀缺资源，会话才是。
+   */
+  readonly maxConcurrentSessions: number
   /** `share: level` 且同层时是否允许并行。 */
   readonly sharedLevel: 'serial' | 'parallel'
 }

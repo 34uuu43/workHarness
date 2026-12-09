@@ -1,11 +1,18 @@
-import { isSlug, MAX_DEPTH, MAX_NODES } from '@wh/contracts'
+import {
+  DEFAULT_CONCURRENT_SESSIONS,
+  isSlug,
+  MAX_CONCURRENT_SESSIONS,
+  MAX_DEPTH,
+  MAX_NODES,
+  MAX_NODES_WARN,
+} from '@wh/contracts'
 import { asArray, asRecord, asString } from '../types.ts'
 import type { Ctx } from '../types.ts'
 
 const KINDS = new Set(['agent', 'tool', 'join'])
 const FAILURES = new Set(['abort', 'keep-work', 'notify'])
 const TRIGGERS = new Set(['manual', 'cron', 'at', 'watch', 'webhook'])
-const POSITIVE = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v > 0
+const POSITIVE = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0
 
 interface Entry {
   readonly id: string
@@ -113,13 +120,32 @@ function header(ctx: Ctx): void {
   if (concurrency === undefined) {
     ctx.report('structure/required', 'error', 'missing-field', ['concurrency'], 'concurrency 必填')
   } else {
-    if (!POSITIVE(concurrency['maxConcurrentNodes'])) {
+    const sessions = concurrency['maxConcurrentSessions']
+    if (!POSITIVE(sessions)) {
       ctx.report(
         'structure/concurrency',
         'error',
         'bad-concurrency',
-        ['concurrency', 'maxConcurrentNodes'],
-        'maxConcurrentNodes 必须是正整数',
+        ['concurrency', 'maxConcurrentSessions'],
+        'maxConcurrentSessions 必须是正整数（只算 agent 节点占的会话）',
+      )
+    } else if (sessions > MAX_CONCURRENT_SESSIONS) {
+      ctx.report(
+        'structure/concurrency',
+        'error',
+        'bad-concurrency',
+        ['concurrency', 'maxConcurrentSessions'],
+        `maxConcurrentSessions 超过硬顶 ${MAX_CONCURRENT_SESSIONS}`,
+        '硬顶之上并发几乎线性劣化，只有远端 API 才值得放开',
+      )
+    } else if (sessions > DEFAULT_CONCURRENT_SESSIONS) {
+      ctx.report(
+        'structure/concurrency',
+        'warn',
+        'session-budget-high',
+        ['concurrency', 'maxConcurrentSessions'],
+        `maxConcurrentSessions=${sessions} 超过本机默认 ${DEFAULT_CONCURRENT_SESSIONS}`,
+        '本机模型并发几乎线性劣化；换远端 API 再放开',
       )
     }
     const shared = asString(concurrency['sharedLevel'])
@@ -216,14 +242,14 @@ function nodes(ctx: Ctx): void {
       `静态节点数 ${raw.length} 已超过上限 ${MAX_NODES}`,
       '拆成子图',
     )
-  } else if (raw.length > Math.floor(MAX_NODES * 0.6)) {
+  } else if (raw.length > MAX_NODES_WARN) {
     ctx.report(
       'structure/size',
       'warn',
       'node-budget-tight',
       ['nodes'],
-      `静态节点数 ${raw.length} 已占用大半额度（上限 ${MAX_NODES}）`,
-      '运行期 wh_spawn 的节点也算这份额度，留点余量',
+      `静态节点数 ${raw.length} 超过 ${MAX_NODES_WARN}，审阅与遍历开始变贵`,
+      '节点很便宜，但运行期 wh_spawn 的节点也算这份额度，留点余量',
     )
   }
 

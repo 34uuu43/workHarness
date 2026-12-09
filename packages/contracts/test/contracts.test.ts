@@ -13,12 +13,16 @@ import { missing, satisfies } from '../src/capability.ts'
 import {
   assertDepth,
   assertGraphSize,
+  DEFAULT_CONCURRENT_SESSIONS,
   depthOf,
   GraphDepthError,
   GraphSizeError,
   levelOf,
+  MAX_CONCURRENT_SESSIONS,
   MAX_DEPTH,
   MAX_NODES,
+  MAX_NODES_WARN,
+  MAX_SESSIONS_PER_RUN,
   type Node,
 } from '../src/graph.ts'
 import {
@@ -128,6 +132,12 @@ describe('图规模硬上限', () => {
   it('等于上限放行，超限报错', () => {
     expect(() => assertGraphSize(MAX_NODES)).not.toThrow()
     expect(() => assertGraphSize(MAX_NODES + 1)).toThrow(GraphSizeError)
+  })
+
+  it('节点宽松、会话收紧：两个旋钮不共用度量', () => {
+    expect(MAX_NODES).toBeGreaterThan(MAX_SESSIONS_PER_RUN)
+    expect(MAX_NODES_WARN).toBeLessThan(MAX_NODES)
+    expect(DEFAULT_CONCURRENT_SESSIONS).toBeLessThanOrEqual(MAX_CONCURRENT_SESSIONS)
   })
 })
 

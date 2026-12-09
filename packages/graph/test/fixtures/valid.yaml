@@ -6,7 +6,7 @@ description: 两份独立取材，合成一条结论，再发布
 trigger:
   kind: manual
 concurrency:
-  maxConcurrentNodes: 2
+  maxConcurrentSessions: 2
   sharedLevel: serial
 onFailure: keep-work
 budget:
