@@ -2,8 +2,30 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { createInterface, type Interface } from 'node:readline/promises'
 import { Command } from 'commander'
+import {
+  MAX_NODES,
+  MAX_SESSIONS_PER_RUN,
+  newRunId,
+  type GraphDef,
+  type NodeId,
+  type RunId,
+} from '@wh/contracts'
+import { AcpExecutor, checkModel } from '@wh/executor-acp'
 import { compileFile, formatReport, lintDir, lintFile } from '@wh/graph'
+import {
+  boardPath,
+  Cas,
+  casRoot,
+  createSpawnRuntime,
+  nodeDir,
+  readBoard,
+  replayFromBoard,
+  Scheduler,
+  SessionPool,
+  type BoardEvent,
+} from '@wh/runs'
 import { boot } from './app.ts'
 import { doctor } from './doctor.ts'
 
@@ -103,6 +125,336 @@ graph
       process.exitCode = 1
     }
   })
+
+/** 包装 action，异常统一落成退出码 1，不吐栈。 */
+const guard = (fn: () => Promise<void>) => async (): Promise<void> => {
+  try {
+    await fn()
+  } catch (error) {
+    console.error((error as Error).message)
+    process.exitCode = 1
+  }
+}
+
+const graphFile = (raw: string): string => {
+  if (existsSync(raw)) return raw
+  const byId = join('graphs', raw, 'v1.yaml')
+  if (existsSync(byId)) return byId
+  throw new Error(`找不到图：${raw}（既不是文件，也没有 graphs/${raw}/v1.yaml）`)
+}
+
+interface RunOptions {
+  readonly data?: string
+  readonly model?: string
+  readonly provider?: string
+  readonly input?: readonly string[]
+  readonly yes?: boolean
+  readonly json?: boolean
+}
+
+interface ProviderFile {
+  readonly name?: string
+  readonly baseURL?: string
+  readonly npm?: string
+  readonly models?: readonly string[]
+  readonly options?: Readonly<Record<string, unknown>>
+}
+
+interface ProviderSpec {
+  readonly provider: readonly string[]
+  readonly providerConfig: readonly Record<string, unknown>[]
+}
+
+/**
+ * `--provider` 给的是节点自身配置里要写的 provider 块（JSON 文件）。
+ * 节点用独立 `OPENCODE_CONFIG_DIR`，全局配置读不到，所以这里必须自带。
+ */
+async function loadProvider(file: string | undefined, model: string): Promise<ProviderSpec | null> {
+  if (file === undefined) return null
+  const raw = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')) as ProviderFile
+  const [prefix, suffix] = model.split('/') as [string, string]
+  if (raw.name !== prefix) {
+    throw new Error(`provider 文件里的 name（${raw.name ?? '缺'}）与模型前缀 ${prefix} 不一致`)
+  }
+  if (raw.models === undefined || raw.models.length === 0) {
+    throw new Error('provider 文件必须列出 models')
+  }
+  if (!raw.models.includes(suffix)) {
+    throw new Error(`provider 文件的 models 里没有 ${suffix}`)
+  }
+  if (raw.baseURL === undefined && raw.options === undefined) {
+    throw new Error('provider 文件至少要给 baseURL 或 options')
+  }
+  return {
+    provider: [prefix, ...raw.models],
+    providerConfig: [
+      {
+        ...(raw.npm === undefined ? {} : { npm: raw.npm }),
+        options: raw.options ?? { baseURL: raw.baseURL },
+      },
+    ],
+  }
+}
+
+interface RunContext {
+  readonly dataRoot: string
+  readonly runId: RunId
+  readonly graph: GraphDef
+}
+
+/** 图入参从文件读进 CAS，只认图上声明过的名字。 */
+async function loadInputs(
+  graph: GraphDef,
+  pairs: readonly string[],
+  cas: Cas,
+  runtime: ReturnType<typeof createSpawnRuntime>,
+): Promise<void> {
+  const given = new Map<string, string>()
+  for (const pair of pairs) {
+    const at = pair.indexOf('=')
+    if (at <= 0) throw new Error(`--input 要写成 name=path：${pair}`)
+    given.set(pair.slice(0, at), pair.slice(at + 1))
+  }
+  for (const spec of graph.inputs ?? []) {
+    const path = given.get(spec.name)
+    if (path === undefined) {
+      if (spec.required !== false) throw new Error(`缺图入参：--input ${spec.name}=<file>`)
+      continue
+    }
+    given.delete(spec.name)
+    const blob = await cas.put(await readFile(path))
+    runtime.graphInput(spec.name, { sha256: blob.sha256, bytes: blob.size })
+  }
+  for (const extra of given.keys()) {
+    console.error(`! 图上没声明入参 ${extra}，已忽略`)
+  }
+}
+
+/** 盯闸门：默认在 TTY 上问一句，非 TTY 或 --yes 直接放行。 */
+function watchGates(scheduler: Scheduler, yes: boolean): { readonly stop: () => void } {
+  const asked = new Set<NodeId>()
+  let rl: Interface | null = null
+  let busy = false
+  let stopped = false
+
+  const tick = async (): Promise<void> => {
+    if (busy || stopped) return
+    busy = true
+    try {
+      for (const id of scheduler.approvals()) {
+        if (asked.has(id)) continue
+        asked.add(id)
+        if (yes || process.stdin.isTTY !== true) {
+          await scheduler.approve(id)
+          console.log(`闸门 ${id} 自动放行`)
+          continue
+        }
+        rl ??= createInterface({ input: process.stdin, output: process.stdout })
+        const summary = scheduler.gateSummary(id) ?? '（无说明）'
+        const answer = await rl.question(`\n闸门 ${id}：${summary}\n放行？[Y/n] `)
+        if (/^n/i.test(answer.trim())) {
+          asked.delete(id)
+          console.log(`停在闸门 ${id}，按 Ctrl+C 结束整跑`)
+        } else {
+          await scheduler.approve(id)
+        }
+      }
+    } finally {
+      busy = false
+    }
+  }
+
+  const timer = setInterval(() => void tick(), 120)
+  return {
+    stop() {
+      stopped = true
+      clearInterval(timer)
+      rl?.close()
+    },
+  }
+}
+
+async function runGraph(file: string | null, opts: RunOptions, resume?: RunContext): Promise<void> {
+  const graph = resume?.graph ?? (await compileFile(file ?? graphFile('')))
+  const dataRoot = resolve(opts.data ?? 'data')
+  const runId = newRunId()
+  const cas = new Cas(casRoot(dataRoot))
+  const model = opts.model ?? process.env['WH_MODEL']
+  // 全静态 join/tool 的图不开会话，model 可以缺省。
+  let provider: ProviderSpec | null = null
+  if (graph.nodes.some((item) => item.kind === 'agent')) {
+    if (model === undefined || model === '') {
+      throw new Error('图里有 agent 节点，必须给 --model provider/model，或设 WH_MODEL')
+    }
+    checkModel(model)
+    provider = await loadProvider(opts.provider, model)
+  }
+
+  // 池只建一次，静态节点与 spawn 子节点共用；图形值由调度器再夹到硬顶。
+  const pool = new SessionPool(graph.concurrency.maxConcurrentSessions)
+  let scheduler: Scheduler | null = null
+  const runtime = createSpawnRuntime({
+    dataRoot,
+    runId,
+    pool,
+    launch: (node, request) => {
+      if (scheduler === null) throw new Error('调度器还没建好')
+      return scheduler.launchSpawned(node, request)
+    },
+    limits: { maxNodes: MAX_NODES, maxSessions: MAX_SESSIONS_PER_RUN },
+    ...(resume === undefined
+      ? {}
+      : { replay: await replayFromBoard(resume.dataRoot, resume.runId) }),
+  })
+
+  await loadInputs(graph, opts.input ?? [], cas, runtime)
+
+  scheduler = new Scheduler({
+    dataRoot,
+    runId,
+    graph,
+    runtime,
+    executor: new AcpExecutor({
+      model: model ?? 'unused/unused',
+      ...(provider === null
+        ? {}
+        : { provider: provider.provider, providerConfig: provider.providerConfig }),
+    }),
+  })
+
+  console.log(`run ${runId}  ${graph.id}@${graph.version}  data=${dataRoot}`)
+  const gates = watchGates(scheduler, opts.yes === true)
+  try {
+    await scheduler.start()
+  } finally {
+    gates.stop()
+  }
+
+  const states = scheduler.states()
+  const bad = states.some(([, state]) => state !== 'succeeded' && state !== 'skipped')
+  if (opts.json === true) {
+    console.log(
+      JSON.stringify({
+        runId,
+        ok: !bad,
+        nodes: states.map(([id, state]) => ({ id, state })),
+      }),
+    )
+  } else {
+    for (const [id, state] of states) {
+      const usage = scheduler.usage(id)
+      const tokens = usage === undefined ? '' : `  ${usage.inputTokens + usage.outputTokens} tok`
+      console.log(`  ${id.padEnd(32)} ${state}${tokens}`)
+    }
+    console.log(`${bad ? '✗' : '✓'} run ${runId} ${bad ? '未全部成功' : '完成'}`)
+    console.log(`board: ${boardPath(dataRoot, runId)}`)
+  }
+  if (bad) process.exitCode = 1
+}
+
+program
+  .command('run <graph>')
+  .description('跑一张图（文件路径或 graphs/<id>）')
+  .option('--data <dir>', '数据根目录', 'data')
+  .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
+  .option('--provider <file>', 'provider JSON 文件（name / baseURL / models），写进节点配置')
+  .option(
+    '--input <name=path>',
+    '图入参，可重复',
+    (value: string, prev: string[]) => [...prev, value],
+    [],
+  )
+  .option('--yes', '人工闸门一律自动放行')
+  .option('--json', '收尾时输出 JSON')
+  .action((graph: string, opts: RunOptions) => guard(() => runGraph(graphFile(graph), opts))())
+
+program
+  .command('resume <runId>')
+  .description('按旧 run 的 spawn 日志重放一张图（入参需重新给）')
+  .option('--data <dir>', '数据根目录', 'data')
+  .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
+  .option('--provider <file>', 'provider JSON 文件（name / baseURL / models），写进节点配置')
+  .option(
+    '--input <name=path>',
+    '图入参，可重复',
+    (value: string, prev: string[]) => [...prev, value],
+    [],
+  )
+  .option('--yes', '人工闸门一律自动放行')
+  .option('--json', '收尾时输出 JSON')
+  .action((raw: string, opts: RunOptions) =>
+    guard(async () => {
+      const dataRoot = resolve(opts.data ?? 'data')
+      const old = raw as RunId
+      const lines = await readBoard(dataRoot, old)
+      if (lines.length === 0) throw new Error(`run 不存在：${raw}`)
+      const start = lines.find((line) => line.event.kind === 'run-start')
+      if (start === undefined) throw new Error(`board 里没有 run-start：${raw}`)
+      const ref = start.event.kind === 'run-start' ? start.event.graph : undefined
+      if (ref === undefined) throw new Error('取不到图引用')
+      const file = join('graphs', ref.id, `v${ref.version}.yaml`)
+      if (!existsSync(file)) throw new Error(`图文件不在：${file}`)
+      await runGraph(null, opts, { dataRoot, runId: old, graph: await compileFile(file) })
+    })(),
+  )
+
+program
+  .command('board <runId>')
+  .description('按行打印 board')
+  .option('--data <dir>', '数据根目录', 'data')
+  .option('--json', '原样输出 JSONL')
+  .action((raw: string, opts: { data?: string; json?: boolean }) =>
+    guard(async () => {
+      const dataRoot = resolve(opts.data ?? 'data')
+      const lines = await readBoard(dataRoot, raw as RunId)
+      if (opts.json === true) {
+        for (const line of lines) console.log(JSON.stringify(line))
+        return
+      }
+      for (const line of lines) {
+        const at = new Date(line.at).toISOString().slice(11, 19)
+        console.log(`${String(line.seq).padStart(4)} ${at} ${describeEvent(line.event)}`)
+      }
+    })(),
+  )
+
+program
+  .command('trace <runId> <node>')
+  .description('看一个节点：状态事件、brief、日志')
+  .option('--data <dir>', '数据根目录', 'data')
+  .option('--show <what>', '附加内容：pack')
+  .action((raw: string, rawNode: string, opts: { data?: string; show?: string }) =>
+    guard(async () => {
+      const dataRoot = resolve(opts.data ?? 'data')
+      const node = rawNode as NodeId
+      const lines = await readBoard(dataRoot, raw as RunId)
+      for (const line of lines) {
+        if (!('node' in line.event) || line.event.node !== node) continue
+        const at = new Date(line.at).toISOString().slice(11, 19)
+        console.log(`${at} ${describeEvent(line.event)}`)
+      }
+      const dir = nodeDir(dataRoot, raw as RunId, node)
+      const brief = await readFile(join(dir, 'brief.md'), 'utf8').catch(() => '')
+      if (brief !== '') console.log(`\n--- brief.md ---\n${brief}`)
+      if (opts.show === 'pack') {
+        const pack = await readFile(join(dir, 'pack.json'), 'utf8').catch(() => '')
+        console.log(`\n--- pack.json ---\n${pack === '' ? '（无）' : pack}`)
+      }
+      const log = await readFile(join(dir, 'acp.log'), 'utf8').catch(() => '')
+      if (log !== '')
+        console.log(`\n--- acp.log（末尾）---\n${log.split('\n').slice(-200).join('\n')}`)
+    })(),
+  )
+
+function describeEvent(event: BoardEvent): string {
+  const raw = event as unknown as Record<string, unknown>
+  const node = typeof raw['node'] === 'string' ? `${raw['node']} ` : ''
+  const rest = Object.entries(raw)
+    .filter(([key]) => key !== 'kind' && key !== 'node' && key !== 'outputs')
+    .map(([key, value]) => `${key}=${typeof value === 'string' ? value : JSON.stringify(value)}`)
+    .join(' ')
+  return `${event.kind} ${node}${rest}`.trim()
+}
 
 function template(id: string): string {
   return `id: ${id}

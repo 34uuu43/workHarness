@@ -229,12 +229,18 @@ importers:
       '@wh/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@wh/executor-acp':
+        specifier: workspace:*
+        version: link:../executors/opencode-acp
       '@wh/graph':
         specifier: workspace:*
         version: link:../graph
       '@wh/platform':
         specifier: workspace:*
         version: link:../platform
+      '@wh/runs':
+        specifier: workspace:*
+        version: link:../runs
       commander:
         specifier: ^15.0.0
         version: 15.1.0
