@@ -40,10 +40,13 @@ nodes:
     kind: agent
     executor: opencode-acp
     contract:
-      objective: 从 inbox/topic.md 出发，在本地文档里抽同主题材料
+      objective: |
+        从 `inbox/topic.md` 出发，在仓库 `docs/` 里找同主题材料，整理成条目列表。
+        找不到就直接按 topic 给 3–5 条要点，不要继续翻。
       format: out/summary.md 为条目列表
       boundaries:
-        - 只读 inbox
+        - 只读 inbox 与仓库 docs/
+        - 找不到就按 topic 作答
     inputs:
       - from: { kind: graph, name: topic }
         as: topic.md

@@ -80,6 +80,8 @@ pnpm harness resume <runId> ...              # 按 spawn 日志重放，入参�
 
 `--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。
 
+节点跑不动时先看 `harness trace`：`acp.log` 里有每一步工具调用。设 `WH_DEBUG=1` 会额外打印权限闸门拒掉的路径（默认沉默，拒绝很常见）。
+
 ## 状态
 
 M0（骨架与契约）已完成，M1（上下文包竖切）进行中：契约、spawn 核心、I2 沙箱、ACP 执行器、调度器与 CLI（`run/resume/board/trace`）已落地并有单测；真模型冒烟图跑通了单 agent 与「父节点开子节点」两条。仍缺：参考图全量跑通、取消/预算在真机型态下的复核、安装包。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。

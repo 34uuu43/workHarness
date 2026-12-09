@@ -31,6 +31,12 @@ export interface AcpExecutorOptions {
   readonly providerConfig?: readonly ProviderConfig[]
   /** 额外环境变量（测试注入假 ACP 用）。 */
   readonly env?: Readonly<Record<string, string>>
+  /**
+   * 安装根；权限闸门只放行它往下。缺省按节点路径上跳六层推
+   * （`<data>/runs/<run>/nodes/<id>/work`），那只在 `data/` 位于安装目录内时成立，
+   * 所以 CLI 会显式传 cwd。
+   */
+  readonly root?: string
 }
 
 export class AcpExecutor extends BaseExecutor {
@@ -56,7 +62,7 @@ export class AcpExecutor extends BaseExecutor {
     // work 在 `<data>/runs/<runId>/nodes/<id>/work`：上跳六层是安装根。
     const up = (path: string, times: number): string =>
       times === 0 ? path : up(dirname(path), times - 1)
-    const roots = [up(req.paths.work, 6)]
+    const roots = [this.options.root ?? up(req.paths.work, 6)]
     if (req.paths.share !== undefined) roots.push(req.paths.share)
 
     /** 请求里会出现 `…\*`、带引号的路径、成段的命令行，先剥壳；整段命令直接放过。 */
@@ -73,7 +79,10 @@ export class AcpExecutor extends BaseExecutor {
       if (request.tool === 'bash' || request.tool === 'execute') return 'once'
       const paths = collectPaths(request)
       if (paths.length > 0 && !paths.every(inside)) {
-        console.error('[policy] bad', JSON.stringify(paths.filter((p) => !inside(p)).slice(0, 4)))
+        // 拒是常态（节点会去翻 node_modules、临时目录），只在 WH_DEBUG 下打印，别糊住正常输出。
+        if (process.env.WH_DEBUG !== undefined) {
+          console.error('[policy] bad', JSON.stringify(paths.filter((p) => !inside(p)).slice(0, 4)))
+        }
         return 'reject'
       }
       return 'once'
@@ -191,6 +200,8 @@ export class AcpExecutor extends BaseExecutor {
 const PROMPT = [
   '按 ../brief.md 干活。输入都在 ../inbox/（只读），产物写 ../out/。',
   '路径都相对 cwd（work/）写；安装目录之外的东西先别管，够不着就算了。',
+  'node_modules、.git 别翻，翻也翻不出结论。',
+  '找不到材料就用现有输入作答，别一直翻；务必留出写 summary 的时间。',
   '结束时必须写 ../out/summary.md，≤8 KB，只写结论与留给父节点的话。',
   '需要子节点就调 `wh_spawn`；它默认等子节点结束并回摘要。',
 ].join('\n')

@@ -316,6 +316,7 @@ async function runGraph(file: string | null, opts: RunOptions, resume?: RunConte
     runtime,
     executor: new AcpExecutor({
       model: model ?? 'unused/unused',
+      root: process.cwd(),
       ...(provider === null
         ? {}
         : { provider: provider.provider, providerConfig: provider.providerConfig }),
