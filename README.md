@@ -81,11 +81,13 @@ pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志
 
 `--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。
 
+闸门想自己在真机上验一遍：`tsx scripts/gate-check.ts <data> <provider.json> <topic.txt>` 会停在 human 闸门并取消，再用 `harness resume <runId>` 收尾（图是 `graphs/gate-check/v1.yaml`）。
+
 节点跑不动时先看 `harness trace`：`acp.log` 里有每一步工具调用。设 `WH_DEBUG=1` 会额外打印权限闸门拒掉的路径（默认沉默，拒绝很常见）。
 
 ## 状态
 
-M0（骨架与契约）已完成，M1（上下文包竖切）进行中：契约、spawn 核心、I2 沙箱、ACP 执行器、调度器与 CLI（`run/resume/board/trace`）已落地并有单测；真模型冒烟图跑通了单 agent 与「父节点开子节点」两条。仍缺：参考图全量跑通、取消/预算在真机型态下的复核、安装包。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
+M0（骨架与契约）已完成，M1（上下文包竖切）收尾中：契约、spawn 核心、I2 沙箱、ACP 执行器、调度器与 CLI（`run/resume/board/trace`）已落地并有单测；真模型跑通单 agent、父开子节点与参考图（连跑 3 次），拒绝码（节点/会话/回放分叉）与闸门中断→恢复都真机验过。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、安装包。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

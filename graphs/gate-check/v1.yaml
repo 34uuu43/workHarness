@@ -1,0 +1,25 @@
+# 闸门真机验证用：单个 agent 节点 + human 闸门，跑起来就停。
+id: gate-check
+version: 1
+schemaVersion: 1
+title: 闸门中断与恢复
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 2, sharedLevel: serial }
+inputs:
+  - name: topic
+onFailure: abort
+budget: { tokens: 120000, wallMs: 600000, diskBytes: 2097152 }
+nodes:
+  - id: work
+    kind: agent
+    executor: opencode-acp
+    gate: { kind: human, summary: 确认要读 topic 并作答 }
+    contract:
+      objective: 读 inbox/topic.md，用一句话回答它说了什么。
+      format: markdown
+      boundaries: [只读 inbox，只写 out]
+    inputs:
+      - from: { kind: graph, name: topic }
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
