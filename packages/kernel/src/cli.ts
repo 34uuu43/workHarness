@@ -415,7 +415,15 @@ program
       }
       for (const line of lines) {
         const at = new Date(line.at).toISOString().slice(11, 19)
-        console.log(`${String(line.seq).padStart(4)} ${at} ${describeEvent(line.event)}`)
+        const event = line.event
+        // 子节点 id 是 `<spawner>/<name>-<n>`，按层级缩进就自动挂到开它的那次 spawn 下面。
+        const raw = event as { node?: string; spawner?: string }
+        const anchor = raw.node ?? raw.spawner ?? ''
+        const indent = '  '.repeat(anchor === '' ? 0 : anchor.split('/').length - 1)
+        const branch = event.kind === 'node-requested' ? '└ ' : ''
+        console.log(
+          `${String(line.seq).padStart(4)} ${at} ${indent}${branch}${describeEvent(event)}`,
+        )
       }
     })(),
   )
