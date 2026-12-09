@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+  - packages/executors/*
+  - plugins/*
+  - skills/*
+
+allowBuilds:
+  esbuild: true

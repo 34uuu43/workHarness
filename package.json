@@ -1,0 +1,32 @@
+{
+  "name": "workharness",
+  "private": true,
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.10.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc -b",
+    "lint": "eslint .",
+    "format": "prettier --check .",
+    "test": "vitest run",
+    "doctor": "tsx packages/kernel/src/cli.ts doctor",
+    "harness": "tsx packages/kernel/src/cli.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.30.0",
+    "eslint": "^9.30.0",
+    "prettier": "^3.6.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.36.0",
+    "vitest": "^3.2.0"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "commander": "^15.0.0"
+  }
+}
