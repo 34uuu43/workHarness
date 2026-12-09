@@ -158,7 +158,7 @@ packages/
   graph/         # DSL 校验、父链与深度、输入边物化、lint 规则、版本与迁移
   runs/          # node 状态机、board、pack 冻结、摘要校验、CAS、恢复
   triggers/      # cron / at / watch / webhook / event
-  sandbox/       # inbox 物化、只读挂载、work 围栏、资源限额
+  sandbox/       # job object 围栏、NTFS 写保护 ACL、spawn 选项；无绑定时降级 taskkill/进程组
   skills/        # SKILL.md 注册、来源校验、依赖解析、按节点注入
   executors/
     opencode-acp/  # 主执行器：每节点一个新 ACP 会话，cwd=work

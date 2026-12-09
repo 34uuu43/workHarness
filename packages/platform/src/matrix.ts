@@ -14,6 +14,8 @@ export type Feature =
   | 'executor.dsh-native'
   | 'sandbox.pwsh'
   | 'sandbox.bash'
+  | 'sandbox.job'
+  | 'sandbox.acl'
   | 'service.systemd'
 
 export type PlatformKey = 'win32-x64' | 'win32-arm64' | 'linux-x64' | 'linux-arm64'
@@ -34,6 +36,8 @@ const MATRIX: Readonly<Record<PlatformKey, Readonly<Record<Feature, Support>>>> 
     'executor.dsh-native': 'yes',
     'sandbox.pwsh': 'yes',
     'sandbox.bash': 'no',
+    'sandbox.job': 'yes',
+    'sandbox.acl': 'yes',
     'service.systemd': 'no',
   },
   'win32-arm64': {
@@ -45,6 +49,8 @@ const MATRIX: Readonly<Record<PlatformKey, Readonly<Record<Feature, Support>>>> 
     'executor.dsh-native': 'needs-verify',
     'sandbox.pwsh': 'yes',
     'sandbox.bash': 'no',
+    'sandbox.job': 'needs-verify',
+    'sandbox.acl': 'yes',
     'service.systemd': 'no',
   },
   'linux-x64': {
@@ -56,6 +62,8 @@ const MATRIX: Readonly<Record<PlatformKey, Readonly<Record<Feature, Support>>>> 
     'executor.dsh-native': 'yes',
     'sandbox.pwsh': 'no',
     'sandbox.bash': 'yes',
+    'sandbox.job': 'no',
+    'sandbox.acl': 'no',
     'service.systemd': 'yes',
   },
   'linux-arm64': {
@@ -67,6 +75,8 @@ const MATRIX: Readonly<Record<PlatformKey, Readonly<Record<Feature, Support>>>> 
     'executor.dsh-native': 'no',
     'sandbox.pwsh': 'no',
     'sandbox.bash': 'yes',
+    'sandbox.job': 'no',
+    'sandbox.acl': 'no',
     'service.systemd': 'yes',
   },
 })

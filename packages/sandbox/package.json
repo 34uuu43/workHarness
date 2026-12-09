@@ -1,0 +1,19 @@
+{
+  "name": "@wh/sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "install": "node-gyp rebuild"
+  },
+  "dependencies": {
+    "@wh/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "node-gyp": "^13.1.0"
+  }
+}

@@ -30,15 +30,17 @@
 4. **Linux**：`tar.gz`（含 `harness` 启动脚本）+ 可选 `.deb`，systemd user unit 用于 M3 自动化。仅 CLI，不出 TUI 之外的界面。
 5. **平台功能矩阵**：
 
-   | 能力                  | win-x64 | win-arm64       | linux-x64      | linux-arm64    |
-   | --------------------- | ------- | --------------- | -------------- | -------------- |
-   | CLI / ACP             | ✅      | ✅              | ✅             | ✅             |
-   | TUI                   | ✅      | ✅              | ⚠️ 仅 CLI 模式 | ⚠️ 仅 CLI 模式 |
-   | Web UI                | ✅      | ✅              | ✅             | ✅             |
-   | `opencode-acp` 执行器 | ✅      | ✅              | ✅             | ✅             |
-   | `dsh-native` 执行器   | ✅      | ⚠️ 需验预编译件 | ✅             | ❌ 默认关      |
-   | pwsh 围栏             | ✅      | ✅              | ➖             | ➖             |
-   | bash/systemd 围栏     | ➖      | ➖              | ✅             | ✅             |
+   | 能力                  | win-x64 | win-arm64        | linux-x64              | linux-arm64    |
+   | --------------------- | ------- | ---------------- | ---------------------- | -------------- |
+   | CLI / ACP             | ✅      | ✅               | ✅                     | ✅             |
+   | TUI                   | ✅      | ✅               | ⚠️ 仅 CLI 模式         | ⚠️ 仅 CLI 模式 |
+   | Web UI                | ✅      | ✅               | ✅                     | ✅             |
+   | `opencode-acp` 执行器 | ✅      | ✅               | ✅                     | ✅             |
+   | `dsh-native` 执行器   | ✅      | ⚠️ 需验预编译件  | ✅                     | ❌ 默认关      |
+   | pwsh 围栏             | ✅      | ✅               | ➖                     | ➖             |
+   | bash/systemd 围栏     | ➖      | ➖               | ✅                     | ✅             |
+   | 原生 job 围栏         | ✅      | ⚠️ 需验 arm64 件 | ❌ taskkill/进程组降级 | ❌ 进程组降级  |
+   | NTFS ACL 写保护       | ✅      | ✅               | ❌ 无（bind ro 后置）  | ❌ 无          |
 
 6. **CI 出件矩阵**：`windows-latest`、`ubuntu-latest`、`ubuntu-24.04-arm`。tag 触发，产物签名（Windows Authenticode 可后补，先 SHA256SUMS + 校验脚本）。
 7. **不支持的组合要显式报错**，不静默降级：启动时按 `process.platform/arch` 校验能力表。

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+build/
+*.node
 .tmp/
 *.tsbuildinfo
 .env

@@ -38,4 +38,12 @@ describe('平台矩阵', () => {
   it('linux 无 TUI', () => {
     expect(() => assertSupported(detect('linux', 'x64'), ['tui'])).toThrow(UnsupportedFeatureError)
   })
+
+  it('job 只在 win-x64 放行，linux 走进程组降级', () => {
+    expect(() => assertSupported(detect('win32', 'x64'), ['sandbox.job'])).not.toThrow()
+    expect(() => assertSupported(detect('win32', 'arm64'), ['sandbox.job'])).toThrow(/未经核实/)
+    expect(() => assertSupported(detect('linux', 'x64'), ['sandbox.job'])).toThrow(
+      UnsupportedFeatureError,
+    )
+  })
 })

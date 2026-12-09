@@ -32,19 +32,29 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 
 ### 3.1 进程围栏（job object）
 
+实现：`packages/sandbox/native/winjob.cc`（Node-API 绑定），TS 侧 `fence.ts`。
+
 - 每个节点一个 Job Object，创建即设：
 
-  | 限制                                 | 值                                 |
-  | ------------------------------------ | ---------------------------------- |
-  | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` | 开                                 |
-  | `JOB_OBJECT_LIMIT_JOB_MEMORY`        | `budget.memoryBytes`（默认 1 GiB） |
-  | `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`    | 16                                 |
-  | `JOB_OBJECT_LIMIT_JOB_TIME`          | `budget.wallMs` 的 1.5 倍，兜底    |
-  | `JOB_OBJECT_UILIMIT_HANDLES`         | 开                                 |
+  | 限制                                          | 值                                 |
+  | --------------------------------------------- | ---------------------------------- |
+  | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`          | 开                                 |
+  | `JOB_OBJECT_LIMIT_JOB_MEMORY`                 | `budget.memoryBytes`（默认 1 GiB） |
+  | `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`             | 16                                 |
+  | `JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION` | 开                                 |
+  | `JOB_OBJECT_UILIMIT_HANDLES`                  | 开                                 |
+
+墙钟不设 job 时间上限，由调度器定时 `cancel` + `terminate` 兜：job 的 user-time 是 CPU 时间，不是墙钟，会误伤等 IO 的节点。
 
 - acp 进程 spawn 后立刻 `AssignProcessToJobObject`，整棵子树被自动收编。
 - 结束/失败/超时/取消一律 `TerminateJobObject`，**不靠 `child.kill()`**（kill 只杀一个）。
 - Job 句柄只由调度器持有，节点内进程拿不到。
+
+**实现备注（踩过的）**：
+
+- 没有原生绑定时降级成 `taskkill /T /F`，只有"不留孤儿"这一条，没有内存/进程数上限。`fenceCapability()` 返回 `'taskkill'` 就是在说这件事，别当成功。
+- `AssignProcessToJobObject` 在进程已经属于一个不允许嵌套的 job 时会 `ERROR_ACCESS_DENIED`（某些 CI）。这时**不能**当作节点失败静默吞掉，要记进 board。
+- 编译期坑：VS2026 只有 `node-gyp >= 13` 认得出；源文件是 UTF-8 而控制台是 CP936 时，中文注释会把编译打坏，`binding.gyp` 里必须带 `/utf-8`。
 
 ### 3.2 写保护（ACL）
 
@@ -62,6 +72,10 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 
 - `inbox` 上的 DENY 用**继承标记在 inbox 本身**，不加到 `nodes/`，否则 `out/` 会被一起锁死。
 - 要放行某条，只能在**同一层**写 ALLOW 且保证没有上层的 DENY；跨层"父 deny 子 allow"不管用。
+- `icacls` 传裸 SID 会报"账户名与安全标识间无任何映射"，**必须带 `*` 前缀**（`*S-1-5-...:(OI)(CI)(WD,AD,DC)`）。
+- 只读要 `DENY(WD,AD,DC)` 而不是 `DENY(F)`：`F` 连删除和改属性一起 deny，宿主自己收产物都收不了。
+- 顺序是**先物化再上锁**：ACL 一上，`inbox` 立刻写不进，包括宿主。
+- 归档/拷机前 `icacls <runDir> /reset /t`，否则目标机没有同一 SID 会权限错乱。
 
 ### 3.3 必须开的例外
 

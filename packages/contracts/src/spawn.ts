@@ -19,6 +19,7 @@ export type SpawnRejection =
   | 'missing-summary-output'
   | 'bad-tool'
   | 'bad-alias'
+  | 'alias-collision'
   | 'pack-overflow'
   | 'input-missing'
   | 'unknown-input'
