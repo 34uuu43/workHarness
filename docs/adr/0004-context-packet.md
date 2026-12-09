@@ -37,7 +37,7 @@ nodes/<nodeId>/
 1. **契约必填**：缺 `objective / format / boundaries / budget` 的节点，lint 拒。
 2. **输入包限额**：默认 ≤24 文件、≤256 KB；超限 lint 报错，逼父节点取舍。
 3. **返回必须蒸馏**：每个节点必须产出有字节上限（默认 8 KB）的 `summary.md`，上游只被摘要喂。
-4. **深度降权**：depth ≥2 关网、禁 git push、限制继续 spawn。
+4. **深度降权**：depth ≥2 关网、禁 git push、限制继续 spawn；靠按 depth 换 `mode` 落地。
 5. **输入缺失静态检测**：brief 提到的路径不在 pack 里 → lint 告警。
 6. **`harness trace <runId> <node> --show pack`**：原样打印它当时看到的东西。
 7. **重跑用冻结包**：复用旧 `pack.json` 保证可比；换输入 = 派生新 run。
@@ -45,7 +45,17 @@ nodes/<nodeId>/
 ### 3.3 两种共享（A 默认，B 显式开启）
 
 - **A 纯隔离（默认）**：兄弟各干各的，父节点负责汇总。
-- **B 分层共享区（`share: level`）**：额外挂一层 `levels/<levelOf>` 可写共享区，供兄弟共同编辑同一份文件。并发写冲突按 `artifact-conflict` 失败交人工。
+- **B 分层共享区（`share: level`）**：额外挂一层 `runs/<runId>/levels/<levelId>/share/` 可写共享区，供兄弟共同编辑同一份文件。同目录下另有 `inputs.jsonl`（只读索引，与共享区不冲突）。并发写冲突按 `artifact-conflict` 失败交人工。
+
+### 3.4 隔离是分级的，M1 只做到 I1
+
+"看不见兄弟"分三级兑现（依据见 `docs/spikes/0001`）：
+
+- **I0 约定**：靠目录摆放，节点可走 `..`。
+- **I1 工具闸门**：`external_directory: ask` + 路径允许清单回调；节点目录必须不在 git 仓库内。挡得住 read/write，挡不住 bash。
+- **I2 沙箱**：job object + 目录 ACL，bash 也出不去。
+
+M1 交付 I1。文案里凡出现"看不见兄弟"，必须说明是 I1 而非 I2。
 
 ## 4. 后果
 
@@ -54,7 +64,7 @@ nodes/<nodeId>/
   - 父节点必须自己写清契约与输入，写图更费工；写不好就是节点"什么都不知道"。
   - 返回被强制蒸馏，可能丢细节 → 需要细节时由父节点再开一个取数节点。
   - B 会重新引入兄弟间并发写与相互污染，只在必要时开。
-- 边界：M1 只做 A + 单层 B + 线性/单层 fan-out/join + 人工闸门。
+- 边界：M1 只做 A + 单层 B + 线性/单层 fan-out/join + 人工闸门；图的形状是**静态**（节点与边在 YAML 里写死，运行时只物化，不扩节点）。
 
 ## 5. 复核触发条件
 

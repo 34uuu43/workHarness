@@ -2,7 +2,7 @@
 
 原则：**每个里程碑都必须能从零跑一次验收**，不验收不进入下一阶段。M1 之前不许写第二张图。
 
-## M0 骨架与契约（当前）
+## M0 骨架与契约（已完成）
 
 - [x] GitHub 私有仓库（分支保护待 gh 登录后配置）
 - [x] 平台能力表模块（`platform/matrix`）+ 启动自检
@@ -10,7 +10,7 @@
 - [x] CI：typecheck / lint / 单测 / 锁定依赖版本校验
 - [x] `packages/contracts` 全部接口定稿（Executor / RunEvent / NodeState / Artifact / Gate / Trigger / GraphDef / ScopeRef / ConcurrencyPolicy / Skill）
 - [x] kernel 能起一个空 Cordis 树并优雅退出；profile 装配可测
-- **验收**：CI 全绿；`pnpm harness doctor` 输出内核版本、可用执行器、锁定的 dsh 包清单；ADR-0001/0003 获批。
+- **验收**：CI 全绿；`pnpm harness doctor` 输出内核版本、可用执行器、锁定的 dsh 包清单；ADR-0001/0002/0004 获批。
 
 ## M1 上下文包竖切（不绑定业务）
 
@@ -23,12 +23,13 @@
 - [x] CAS：内容寻址、临时文件+原子改名、读取重算哈希、损坏报 `artifact-corrupt`
 - [x] board 只追加 + 按层 `inputs.jsonl` 索引（同层同字节一条记录）
 - [ ] inbox 只读落地（当前是复制 + 收尾重算哈希，真只读等沙箱挂载）
-- [ ] 深度降权（depth ≥2 关网、禁 push）与深度上限 4 的运行时执行
+- [ ] 深度降权（depth ≥2 关网、禁 push、收 bash）与深度上限 4 的运行时执行（按 depth 切 `mode`）
 - [ ] node 状态机运行时 + `harness board` 按层聚合的最小视图
 - [ ] 闸门前可中断、闸门后可恢复
 - [ ] `harness run <graph>` / `harness resume <runId>` / `harness trace <runId> <node> --show pack` 可用
-- [ ] `share: level` 开关与冲突失败语义
-- **验收**：参考图连跑 3 次；`web` 的 cwd 内看不到 `docs` 的任何文件，`digest` 只看得到两份 inbox 摘要；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复；该 run 可原样回放。
+- [ ] 隔离 I1：`external_directory: ask` + 路径允许清单回调，节点目录不在 git 仓库内
+- [ ] 权限档位：按 depth 切 `mode`（depth ≥2 关 `webfetch`、收 `bash`）
+- **验收**：参考图连跑 3 次；`web` 的 `out/` 只有自己声明的产物、`digest` 只看得到两份 inbox 摘要；`web` 里用 read 读到 `nodes/docs/inbox/` 会被 `external_directory` 拦下（**允许声明**：bash 仍能绕出去，见 `spikes/0001`）；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复；该 run 可原样回放。
 
 ## M1.5 分发与平台（可与 M1 并行）
 
