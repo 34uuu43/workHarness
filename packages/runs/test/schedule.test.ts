@@ -12,6 +12,7 @@ import {
   type RunCtx,
   type RunEvent,
   type RunRequest,
+  type SpawnResult,
 } from '@wh/contracts'
 import { readBoard } from '../src/board.ts'
 import { createSpawnRuntime, type SpawnRuntime } from '../src/host.ts'
@@ -121,6 +122,59 @@ async function harness(def: GraphDef, executor: Executor, concurrency = 4): Prom
     executor,
   })
   return { scheduler, runtime, dataRoot }
+}
+
+/** 运行期 spawn 真的走调度器：launch 指到当前 scheduler。 */
+async function liveHarness(def: GraphDef, executor: Executor, concurrency = 4): Promise<Harness> {
+  const dataRoot = await workspace()
+  const pool = new SessionPool(concurrency)
+  let scheduler: Scheduler | null = null
+  const runtime = createSpawnRuntime({
+    dataRoot,
+    runId: rid,
+    pool,
+    launch: (spawned, request) => {
+      if (scheduler === null) throw new Error('调度器没先建好')
+      return scheduler.launchSpawned(spawned, request)
+    },
+    limits: { ...DEFAULT_SPAWN_LIMITS, maxSessions: 200 },
+  })
+  scheduler = new Scheduler({
+    dataRoot,
+    runId: rid,
+    graph: { ...def, concurrency: { ...def.concurrency, maxConcurrentSessions: concurrency } },
+    runtime,
+    executor,
+  })
+  return { scheduler, runtime, dataRoot }
+}
+
+/** 父节点 spawn 一次、把返回值记下来再收尾。 */
+function spawnThenWait(request: (ctx: RunCtx) => Promise<SpawnResult>): {
+  readonly executor: Executor
+  readonly seen: { result?: SpawnResult }
+} {
+  const seen: { result?: SpawnResult } = {}
+  const executor: Executor = {
+    kind: 'stub',
+    capabilities: () => [],
+    async cancel() {},
+    async *run(req: RunRequest, ctx: RunCtx): AsyncIterable<RunEvent> {
+      await mkdir(join(req.paths.work, '..', 'out'), { recursive: true })
+      if ((req.nodeId as string) === 'root') {
+        seen.result = await request(ctx)
+        await writeFile(
+          join(req.paths.work, '..', 'out', 'summary.md'),
+          `${seen.result.state}\n`,
+          'utf8',
+        )
+      } else {
+        await writeFile(join(req.paths.work, '..', 'out', 'summary.md'), '子产物\n', 'utf8')
+      }
+      yield { kind: 'done', stopReason: 'completed' }
+    },
+  }
+  return { executor, seen }
 }
 
 const kinds = async (root: string) => (await readBoard(root, rid)).map((line) => line.event)
@@ -285,5 +339,80 @@ describe('取消', () => {
     await done
     expect(h.scheduler.state(nodeId('a'))).toBe('cancelled')
     expect((await kinds(h.dataRoot)).at(-1)).toEqual({ kind: 'run-end', status: 'cancelled' })
+  })
+
+  it('取消挂在闸门上的 spawn 子节点会回传给父节点的 await', async () => {
+    const { executor, seen } = spawnThenWait((ctx) =>
+      ctx.spawn({
+        name: 'verify',
+        kind: 'agent',
+        await: true,
+        gate: { kind: 'human', summary: '看一下' },
+        contract: { objective: '核对', format: 'markdown', boundaries: ['只读'] },
+      }),
+    )
+    const h = await liveHarness(graph([node('root')]), executor)
+    const done = h.scheduler.start()
+    await until(() => h.scheduler.state(nodeId('root/verify-1')) === 'awaiting-approval')
+    h.scheduler.cancel()
+    await done
+    expect(h.scheduler.state(nodeId('root/verify-1'))).toBe('cancelled')
+    expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
+    expect(seen.result).toMatchObject({ state: 'cancelled' })
+  }, 20_000)
+})
+
+describe('宿主内节点', () => {
+  it('join 拼接输入、tool 再拼一次，两者都不占执行器会话', async () => {
+    let calls = 0
+    const counting: Executor = {
+      kind: 'stub',
+      capabilities: () => [],
+      async cancel() {},
+      async *run(req: RunRequest, _ctx: RunCtx): AsyncIterable<RunEvent> {
+        calls += 1
+        await mkdir(join(req.paths.work, '..', 'out'), { recursive: true })
+        await writeFile(
+          join(req.paths.work, '..', 'out', 'summary.md'),
+          `来自 ${req.nodeId}\n`,
+          'utf8',
+        )
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const h = await harness(
+      graph([
+        node('root'),
+        node('digest', {
+          kind: 'join',
+          needs: [nodeId('root')],
+          inputs: [{ from: { kind: 'node', node: nodeId('root'), path: 'summary.md' } }],
+        }),
+        node('publish', {
+          kind: 'tool',
+          tool: 'publish.report',
+          needs: [nodeId('digest')],
+          inputs: [{ from: { kind: 'node', node: nodeId('digest'), path: 'summary.md' } }],
+        }),
+      ]),
+      counting,
+    )
+
+    await h.scheduler.start()
+    expect(calls).toBe(1)
+    expect(h.scheduler.state(nodeId('digest'))).toBe('succeeded')
+    expect(h.scheduler.state(nodeId('publish'))).toBe('succeeded')
+    const digest = await readFile(
+      join(h.dataRoot, 'runs', rid, 'nodes', 'digest', 'out', 'summary.md'),
+      'utf8',
+    )
+    expect(digest).toContain('# 汇总：1 份输入')
+    expect(digest).toContain('来自 root')
+    const publish = await readFile(
+      join(h.dataRoot, 'runs', rid, 'nodes', 'publish', 'out', 'summary.md'),
+      'utf8',
+    )
+    expect(publish).toContain('publish.report')
+    expect(publish).toContain('# 汇总：1 份输入')
   })
 })

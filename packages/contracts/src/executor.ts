@@ -31,6 +31,7 @@ export interface GraphRef {
 export interface NodePaths {
   readonly work: string
   readonly inbox: string
+  readonly out: string
   readonly share?: string
 }
 

@@ -1,6 +1,6 @@
 import { exec } from 'node:child_process'
-import { appendFile, mkdir, readFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import {
   assertSummary,
@@ -13,14 +13,16 @@ import {
   type NodeState,
   type RunEvent,
   type RunId,
+  type SpawnRequest,
   type Usage,
 } from '@wh/contracts'
 import { readOnly, resetTree, writable } from '@wh/sandbox'
 import { commitOutputs } from './commit.ts'
 import { ledgerResolver, type SpawnRuntime } from './host.ts'
-import { nodeDir, runDir } from './layout.ts'
+import { inboxDir, nodeDir, outDir, runDir } from './layout.ts'
 import type { SessionPool } from './lease.ts'
 import { materialize } from './materialize.ts'
+import type { SpawnNode } from './spawn.ts'
 
 const run = promisify(exec)
 
@@ -89,6 +91,44 @@ export class Scheduler {
     return this.#logs.get(id) ?? []
   }
 
+  /** 当前所有节点状态（供 CLI 收尾汇总）。 */
+  states(): readonly (readonly [NodeId, NodeState])[] {
+    return [...this.#states]
+  }
+
+  /** 停在人工闸门上、等着被放行的节点。 */
+  approvals(): readonly NodeId[] {
+    return [...this.#states].flatMap(([id, state]) => (state === 'awaiting-approval' ? [id] : []))
+  }
+
+  /** 闸门说明，供 CLI 展示。 */
+  gateSummary(id: NodeId): string | undefined {
+    const gate = this.#nodes.get(id)?.gate
+    return gate?.kind === 'human' ? gate.summary : undefined
+  }
+
+  /** 把运行期 spawn 出来的节点挂进调度器并开跑。lease 已由 `SpawnController` 占好。 */
+  async launchSpawned(node: SpawnNode, request: SpawnRequest): Promise<void> {
+    const asNode: Node = {
+      id: node.id,
+      kind: node.kind,
+      parent: node.spawnedBy ?? node.id,
+      spawnedBy: node.spawnedBy ?? node.id,
+      contract: request.contract,
+      outputs: node.outputs,
+      ...(request.inputs === undefined ? {} : { inputs: request.inputs }),
+      ...(request.needs === undefined ? {} : { needs: request.needs }),
+      ...(request.budget === undefined ? {} : { budget: request.budget }),
+      ...(request.gate === undefined ? {} : { gate: request.gate }),
+      ...(request.share === undefined ? {} : { share: request.share }),
+      ...(request.tool === undefined ? {} : { tool: request.tool }),
+      ...(node.kind === 'agent' ? { executor: 'opencode-acp' } : {}),
+    }
+    this.#nodes.set(asNode.id, asNode)
+    this.#states.set(asNode.id, 'pending')
+    await this.#launch(asNode, null)
+  }
+
   async start(): Promise<void> {
     const { graph, runtime, dataRoot, runId } = this.options
     // 图上的并发就是池宽；夹到硬顶内，别信手写值。
@@ -127,8 +167,21 @@ export class Scheduler {
   cancel(): void {
     this.#status = 'cancelled'
     for (const [id, state] of this.#states) {
-      if (state === 'pending') this.#move(id, 'blocked')
-      else if (state === 'ready' || state === 'awaiting-approval') this.#move(id, 'cancelled')
+      if (state === 'pending') {
+        this.#move(id, 'blocked')
+        void this.options.runtime.fail(id, {
+          state: 'blocked',
+          code: 'cancelled',
+          message: 'run 已取消',
+        })
+      } else if (state === 'ready' || state === 'awaiting-approval') {
+        this.#move(id, 'cancelled')
+        void this.options.runtime.fail(id, {
+          state: 'cancelled',
+          code: 'cancelled',
+          message: 'run 已取消',
+        })
+      }
     }
     for (const abort of this.#aborts.values()) abort.abort()
     this.#pool.close()
@@ -234,7 +287,7 @@ export class Scheduler {
         await this.options.runtime.board({
           kind: 'node-running',
           node: node.id,
-          executor: this.options.executor.kind,
+          executor: node.kind === 'agent' ? this.options.executor.kind : 'host',
         })
         const budget = { ...this.options.graph.budget, ...node.budget }
         const { pack } = await materialize({
@@ -265,6 +318,12 @@ export class Scheduler {
           return
         }
 
+        // `join`/`tool` 在宿主进程内跑，不占会话、不烧 token。
+        if (node.kind !== 'agent') {
+          await this.#hostRun(node)
+          return
+        }
+
         const timer = setTimeout(() => {
           this.#budgetHit.add(node.id)
           abort.abort()
@@ -281,6 +340,7 @@ export class Scheduler {
               paths: {
                 work: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/work`,
                 inbox: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/inbox`,
+                out: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/out`,
               },
               pack,
               contract: node.contract,
@@ -350,6 +410,12 @@ export class Scheduler {
       case 'tool-call':
         await this.#appendLog(id, `→ ${event.tool} ${JSON.stringify(event.input).slice(0, 160)}`)
         return stop
+      case 'tool-result':
+        await this.#appendLog(
+          id,
+          `${event.ok ? '✓' : '✗'} ${event.output.replace(/\s+/g, ' ').slice(0, 200)}`,
+        )
+        return stop
       case 'text':
         await this.#appendLog(id, event.delta)
         return stop
@@ -358,23 +424,61 @@ export class Scheduler {
     }
   }
 
+  /** 闸门里的 assert：跑不通就失败，细节直接进错误信息。 */
+  async #assertGate(node: Node): Promise<string | null> {
+    if (node.gate?.kind !== 'assert') return null
+    try {
+      await run(node.gate.command, {
+        cwd: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/work`,
+        timeout: node.gate.timeoutMs ?? 60_000,
+        windowsHide: true,
+      })
+      return null
+    } catch (error) {
+      return messageOf(error)
+    }
+  }
+
+  /**
+   * `join`/`tool` 的宿主实现：把 inbox 里的输入按文件名顺序拼成 `out/summary.md`。
+   * `join` 是确定性汇总，`tool` 先走同一条路（工具注册表未接）。
+   */
+  async #hostRun(node: Node): Promise<void> {
+    const id = node.id
+    const inbox = inboxDir(this.options.dataRoot, this.options.runId, id)
+    const out = outDir(this.options.dataRoot, this.options.runId, id)
+    await mkdir(out, { recursive: true })
+
+    const files = (await readdir(inbox).catch(() => [] as string[])).sort()
+    const sections: string[] = []
+    for (const file of files) {
+      const text = await readFile(join(inbox, file), 'utf8').catch(() => '')
+      sections.push(`## ${file}\n\n${text.trim()}\n`)
+    }
+    const head =
+      node.kind === 'join' ? `# 汇总：${files.length} 份输入` : `# ${node.tool ?? 'tool'} 产出`
+    await writeFile(join(out, 'summary.md'), `${head}\n\n${sections.join('\n')}`, 'utf8')
+
+    const assertError = await this.#assertGate(node)
+    if (assertError !== null) return this.#fail(id, 'assert-failed', assertError)
+
+    const committed = await commitOutputs({
+      dataRoot: this.options.dataRoot,
+      runId: this.options.runId,
+      node,
+    })
+    await this.options.runtime.succeed(id, await this.#summary(id), committed.outputs)
+    this.#move(id, 'succeeded')
+  }
+
   async #settleFromStop(node: Node, stop: string): Promise<void> {
     const id = node.id
     if (this.#budgetHit.has(id))
       return this.#fail(id, 'budget-exceeded', '触到节点预算', 'budget-exceeded')
     if (stop === 'cancelled') return this.#fail(id, 'cancelled', '会话被取消', 'cancelled')
 
-    if (node.gate?.kind === 'assert') {
-      try {
-        await run(node.gate.command, {
-          cwd: `${nodeDir(this.options.dataRoot, this.options.runId, id)}/work`,
-          timeout: node.gate.timeoutMs ?? 60_000,
-          windowsHide: true,
-        })
-      } catch (error) {
-        return this.#fail(id, 'assert-failed', messageOf(error))
-      }
-    }
+    const assertError = await this.#assertGate(node)
+    if (assertError !== null) return this.#fail(id, 'assert-failed', assertError)
 
     const committed = await commitOutputs({
       dataRoot: this.options.dataRoot,

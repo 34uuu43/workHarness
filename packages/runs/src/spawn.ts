@@ -339,7 +339,8 @@ export class SpawnController {
     const done = new Promise<SpawnResult>((resolve) => this.#settlers.set(id, resolve))
 
     const start = async (): Promise<void> => {
-      if (request.kind === 'agent') {
+      // 带 human 闸门的先不占位：调度器在放行后才去池里拿。
+      if (request.kind === 'agent' && request.gate?.kind !== 'human') {
         this.#leases.set(id, await this.pool.acquire())
       }
       try {

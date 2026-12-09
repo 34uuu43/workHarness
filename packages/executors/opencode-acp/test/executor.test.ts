@@ -22,12 +22,14 @@ async function workspace() {
   const node = join(root, 'nodes', 'web')
   await mkdir(join(node, 'work'), { recursive: true })
   await mkdir(join(node, 'inbox'), { recursive: true })
+  await mkdir(join(node, 'out'), { recursive: true })
   await writeFile(join(node, 'brief.md'), '# 契约\n目标：核对\n', 'utf8')
   return {
     root,
     node,
     work: join(node, 'work'),
     inbox: join(node, 'inbox'),
+    out: join(node, 'out'),
     agent: join(node, 'agent'),
   }
 }
@@ -76,14 +78,14 @@ const lines = async (root: string) =>
 
 describe('执行一轮', () => {
   it('流式事件、用量、完成都能出来，并回会话 id', async () => {
-    const { root, node, work, inbox } = await workspace()
+    const { root, node, work, inbox, out } = await workspace()
     const executor = new AcpExecutor({
       ...fake(root, 'ok'),
       provider: ['my_deepseek', 'deepseek-v4-pro'],
       providerConfig: [{ options: { baseURL: 'http://127.0.0.1:1/v1' } }],
     })
 
-    const events = await collect(executor, request({ work, inbox }))
+    const events = await collect(executor, request({ work, inbox, out }))
     const kinds = events.map((event) => event.kind)
     expect(kinds).toContain('text')
     expect(events.filter((event) => event.kind === 'text')).toHaveLength(1)
@@ -113,9 +115,9 @@ describe('执行一轮', () => {
   })
 
   it('权限回调按路径策略答：bash 与 inbox 放行，越界拒绝', async () => {
-    const { root, work, inbox } = await workspace()
+    const { root, work, inbox, out } = await workspace()
     const executor = new AcpExecutor(fake(root, 'ask'))
-    await collect(executor, request({ work, inbox }))
+    await collect(executor, request({ work, inbox, out }))
 
     const answers = (await lines(root)).filter((message) => message['result'] !== undefined)
     expect(answers).toHaveLength(3)
@@ -137,11 +139,11 @@ describe('执行一轮', () => {
   })
 
   it('取消发的是无 id 通知，并以 cancelled 收尾', async () => {
-    const { root, work, inbox } = await workspace()
+    const { root, work, inbox, out } = await workspace()
     const executor = new AcpExecutor(fake(root, 'hang'))
     const controller = new AbortController()
 
-    const running = collect(executor, request({ work, inbox }), controller.signal)
+    const running = collect(executor, request({ work, inbox, out }), controller.signal)
     // 机器慢时 300ms 可能还开不出会话，等 prompt 真发出去再中断。
     for (let i = 0; i < 250; i += 1) {
       const seen = await lines(root).catch(() => [] as Record<string, unknown>[])
@@ -171,9 +173,9 @@ describe('执行一轮', () => {
   })
 
   it('已给 resumeToken 时走 session/load', async () => {
-    const { root, work, inbox } = await workspace()
+    const { root, work, inbox, out } = await workspace()
     const executor = new AcpExecutor(fake(root, 'ok'))
-    await collect(executor, { ...request({ work, inbox }), resumeToken: 'old-sess' })
+    await collect(executor, { ...request({ work, inbox, out }), resumeToken: 'old-sess' })
     expect((await lines(root)).map((message) => message['method'])).toContain('session/load')
   })
 })
