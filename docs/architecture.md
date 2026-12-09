@@ -24,15 +24,24 @@ L-1 内核       Cordis（DI、生命周期、disposable、热重载）+ dsh 低
 ### 2.1 节点 = 纯函数
 
 ```
-nodes/<nodeId>/
-  brief.md   # 运行时生成的契约简报：目标 / 格式 / 边界 / 预算，不含任何对话
-  inbox/     # 父物化的输入，只读，只有这些
-  out/       # 声明的产出，只有这些能上去
-  work/      # cwd，草稿自由丢弃
-  pack.json  # 输入清单 + 哈希，回放与审计依据
+data/
+  cas/<sha256 前两位>/<sha256>   # 内容寻址：同一份字节全局只存一份
+  runs/<runId>/
+    board.jsonl                  # 只追加
+    levels/<levelId>/inputs.jsonl # 本层共享输入的只读索引，只记 hash，不放字节
+    nodes/<nodeId>/
+      brief.md    # 运行时生成的契约简报：目标 / 格式 / 边界 / 预算，不含任何对话
+      inbox/      # 父物化的输入，只读，只有这些
+      out/        # 声明的产出，只有这些能上去
+      work/       # cwd，草稿自由丢弃
+      pack.json   # 输入清单 + 哈希，回放与审计依据
 ```
 
 节点看不到父目录，也不会知道兄弟存在过 —— 除非父节点把兄弟的产物塞进它的 `inbox`。
+
+**没有链接，全是复制。** 链接省磁盘但会把"不可变"变回"可变"：hardlink 共享 inode，子节点一次 `>>` 就改掉 CAS 里的字节，另一个子节点跟着变。单包上限只有 256 KB，复制的代价远比这便宜。
+
+去重仍在发生，但发生在 CAS 那一层：同一份字节只存一份。`levels/<levelId>/inputs.jsonl` 把"本层谁引用了同一份字节"记成一条，是索引不是存储，也不给子节点多一个可浏览的入口。
 
 ### 2.2 七个强制机制
 
@@ -42,12 +51,12 @@ nodes/<nodeId>/
 4. **深度降权**：depth ≥2 关网、禁 git push、限制继续 spawn；深度上限 4。
 5. **输入缺失静态检测**：brief 提到的路径不在 pack 里 → `lint` 告警 —— 专治"以为子节点知道"。
 6. **`harness trace <runId> <node> --show pack`**：原样打印它当时看到的东西。
-7. **重跑用冻结包**：复用旧 `pack.json` 保证可比；换输入 = 派生新 run。
+7. **重跑用冻结包**：复用旧 `pack.json` 保证可比；换输入 = 派生新 run。收尾时重算 inbox 哈希，被就地改过则报 `artifact-mutated`。
 
 ### 2.3 两种共享
 
-- **A 纯隔离（默认）**：兄弟各干各的，父节点负责汇总。
-- **B 分层共享区（`share: level`）**：额外挂一层 `levels/<levelOf>` 可写共享区，供兄弟共同编辑同一份文件。冲突按 `artifact-conflict` 失败交人工，`concurrency.sharedLevel` 可强制该层串行。
+- **A 纯隔离（默认）**：兄弟各干各的，父节点负责汇总。同层被多个子节点引用的相同字节在 CAS 里只有一份，`levels/<levelId>/inputs.jsonl` 留一条记录（谁引用了它），子节点仍各拿独立副本。
+- **B 分层共享区（`share: level`）**：额外挂一层 `levels/<levelId>/share/` 可写共享区，供兄弟共同编辑同一份文件。冲突按 `artifact-conflict` 失败交人工，`concurrency.sharedLevel` 可强制该层串行。
 
 ### 2.4 节点定义
 

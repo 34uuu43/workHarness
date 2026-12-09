@@ -13,7 +13,7 @@ export type PackOrigin =
   | { readonly kind: 'node'; readonly node: NodeId; readonly path: string }
 
 export interface PackEntry {
-  /** 源文件绝对路径，物化时复制进 inbox。 */
+  /** CAS 内的相对路径（`cas/<xx>/<sha256>`），冻结进 pack.json，CAS 搬家不用改格式。 */
   readonly source: string
   /** inbox 内的相对落点。 */
   readonly as: string

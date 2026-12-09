@@ -236,6 +236,12 @@ importers:
         specifier: workspace:*
         version: link:../contracts
 
+  packages/runs:
+    dependencies:
+      '@wh/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
 packages:
 
   '@deepseek-ai/cordis@4.1.0':

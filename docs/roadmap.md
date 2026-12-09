@@ -17,12 +17,15 @@
 - [x] 参考图 `graphs/_reference/`：`web` + `docs`（各自收包）→ `digest`（join + human 闸门）→ `publish`
 - [x] `harness graph new <id>` 脚手架 + `harness graph lint`（契约必填、包超限、输入缺失、summary 契约、深度与节点上限）
 - [x] YAML 严格模式解析 + 字段路径到行号的定位（重复键/未知字段直接失败）
-- [ ] 输入边物化：源文件复制进 `inbox/`，`pack.json` 记哈希，inbox 只读
-- [ ] `brief.md` 生成（目标/格式/边界/预算），cwd=`work`，产物只从 `out/` 收
-- [ ] `summary.md` 存在性与字节上限校验，缺了即节点失败
-- [ ] 深度降权（depth ≥2 关网、禁 push）与深度上限 4
-- [ ] node 状态机 + board（只追加）+ CAS 产物
-- [ ] 闸门前可中断、闸门后可恢复；`harness board` 按层聚合的最小视图
+- [x] 输入边物化：源字节从 CAS 复制进 `inbox/`，`pack.json` 记哈希与来源，清单哈希可校验
+- [x] `brief.md` 生成（目标/格式/边界/预算/输入清单），cwd=`work`，产物只从 `out/` 收
+- [x] `summary.md` 存在性与字节上限校验，缺了即节点失败；未声明产物只报告不失败
+- [x] CAS：内容寻址、临时文件+原子改名、读取重算哈希、损坏报 `artifact-corrupt`
+- [x] board 只追加 + 按层 `inputs.jsonl` 索引（同层同字节一条记录）
+- [ ] inbox 只读落地（当前是复制 + 收尾重算哈希，真只读等沙箱挂载）
+- [ ] 深度降权（depth ≥2 关网、禁 push）与深度上限 4 的运行时执行
+- [ ] node 状态机运行时 + `harness board` 按层聚合的最小视图
+- [ ] 闸门前可中断、闸门后可恢复
 - [ ] `harness run <graph>` / `harness resume <runId>` / `harness trace <runId> <node> --show pack` 可用
 - [ ] `share: level` 开关与冲突失败语义
 - **验收**：参考图连跑 3 次；`web` 的 cwd 内看不到 `docs` 的任何文件，`digest` 只看得到两份 inbox 摘要；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复；该 run 可原样回放。
