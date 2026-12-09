@@ -58,7 +58,7 @@ data/
 
 - **I0 约定**：路径摆在那里，节点可以走 `..`。
 - **I1 工具闸门**：`external_directory: ask` + 策略回调（落点在安装根内才 `once`，再往外 `reject`；安装根由 CLI 传 cwd，不靠路径推），并把节点目录放在非 git 路径下。挡住"无意的乱翻"，挡不住有意的 bash（bash 的 `execute` 一律放行）。
-- **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out` 可写），bash 也改不坏别人的产物。写保护只在 run 进行中成立：run 一收尾就对整棵 `runs/<runId>` 做 `icacls /reset`，好让归档可读可改、也才能再 resume。**注意 I2 不买读隔离**：读兄弟算越界、不算依赖，M1 不做视图。
+- **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out`/`work` 可写、`out` 收完产物即冻结），`cas/` 与 `nodes/` 两个父目录在 run 中封住（只封目录自身的增删位、不继承，免得堵住动态 spawn 建子目录；宿主写入走 `withWritableDir` 短窗口），bash 也改不坏别人的产物、也建不了假兄弟节点。写保护只在 run 进行中成立：run 一收尾就对整棵 `runs/<runId>` 做 `icacls /reset`、对 `cas/` 解封，好让归档可读可改、也才能再 resume。**注意 I2 不买读隔离**：读兄弟算越界、不算依赖，M1 不做视图。
 
 `data/` 因此有一条硬约束：**不能落在 git 仓库里**，否则 I1 整条失效。M1 交付 I2，不是 I1。
 
@@ -162,9 +162,10 @@ nodes:
 - 带 `human` 闸门的节点先落 `awaiting-approval` 并写 board，`approve()` 只把这一状态推回 `ready`。
 - `cancel()` 一次到底：`pending`→`blocked`、`ready`/`awaiting-approval`→`cancelled`、`running` 收 abort，run 记 `cancelled`；每个终态同时同步给 `SpawnController`，等着的父节点不会永远挂在 await 上。
 - 被取消可分为两种落点：执行前（含物化、上锁期间）判 `cancelled` 不启动；执行中由执行器以 `cancelled` 收尾。
-- 预算撞墙（token 或 `wallMs`）记 `budget-exceeded`，与普通失败区分。
+- 预算撞墙（token、`wallMs` 或 `diskBytes`）记 `budget-exceeded`，与普通失败区分。磁盘不能等收尾才量（进程可能先把盘撑爆）：每个工具落地后量一次 `out/`+`work/`（同一节点 1 秒最多一次），超了立刻掐会话；收尾再量一次兜底。`inbox/` 由 `pack-overflow` 单管，`agent/` 是宿主铺的配置（node_modules 就几 MB）不计入。
 - 执行器在 `done` 里带 `error` 时按原 `code` 记 `node-failed`（例如 job object 嵌套挂不上报 `executor-spawn-failed`），不再被收产物阶段的 `summary-missing` 盖掉。
-- run 收尾时对整棵 `runs/<runId>` 做一次 `resetTree`（`icacls /reset /t`），把 ACL 拆掉，否则临时目录删不干净——不是每节点一次。
+- 工具调用被权限拒掉后模型常直接收尾（真机实测），执行器会在这一轮结束时重开进程、`session/load` 接回原会话补一句「换别的办法做完并写 summary」，只补一次。代价是一次拒绝多一轮 token，换拒掉一条命令不毁整个节点。
+- run 收尾时对整棵 `runs/<runId>` 做一次 `resetTree`（`icacls /reset /t`）并对 `cas/` 解封，把 ACL 拆掉，否则临时目录删不干净——不是每节点一次。
 
 ## 3. 仓库结构
 
@@ -221,7 +222,7 @@ interface Executor {
 - 插件独立 ctx，`dispose` 撤销副作用，崩溃熔断。
 - 审计：目前只落了 pack 哈希（`pack.json`）与执行器名（board `node-running`）；预算用量只在调度器内存里，模型/插件集哈希/skill 集哈希还没记。
 - 密钥走 keychain/环境注入，不落 board；board 文本正则脱敏。
-- 节点只能碰到被授权的 `inbox`、自己的 `work`/`out`；I2 之后 `inbox` 与别人的 `out` 写不进。**读**仍不设防：bash 能读兄弟、能出网，这是已知洞。
+- 节点只能碰到被授权的 `inbox`、自己的 `work`/`out`；I2 之后 `inbox` 与别人的 `out` 写不进，`cas/`、`nodes/` 也塞不进东西。**读**仍不设防：bash 能读兄弟、能出网，这是已知洞。
 
 ## 7. 分发（详见 ADR-0002）
 

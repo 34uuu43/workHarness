@@ -208,12 +208,36 @@ describe('闸门都是返回值', () => {
 
   it('单父 8 个孩子', async () => {
     const children = Array.from({ length: 8 }, (_, i) => ({
+      ...node(`root/k-${i + 1}`, 1, 'succeeded'),
+      spawnedBy: id('root'),
+    }))
+    const h = harness({ seed: [node('root', 0), ...children] })
+    expect(await h.controller.spawn(id('root'), request())).toMatchObject({
+      code: 'children-limit-reached',
+    })
+  })
+
+  it('可开的子节点数随深度收窄：depth 1 只给 4 个', async () => {
+    const children = Array.from({ length: 4 }, (_, i) => ({
       ...node(`web/k-${i + 1}`, 2, 'succeeded'),
       spawnedBy: id('web'),
     }))
     const h = harness({ seed: [node('root', 0), node('web', 1), ...children] })
     expect(await h.controller.spawn(id('web'), request())).toMatchObject({
       code: 'children-limit-reached',
+      message: expect.stringContaining('最多 4 个'),
+    })
+  })
+
+  it('depth 2 只给 2 个', async () => {
+    const children = Array.from({ length: 2 }, (_, i) => ({
+      ...node(`web/a-1/k-${i + 1}`, 3, 'succeeded'),
+      spawnedBy: id('web/a-1'),
+    }))
+    const h = harness({ seed: [node('root', 0), node('web', 1), node('web/a-1', 2), ...children] })
+    expect(await h.controller.spawn(id('web/a-1'), request())).toMatchObject({
+      code: 'children-limit-reached',
+      message: expect.stringContaining('最多 2 个'),
     })
   })
 

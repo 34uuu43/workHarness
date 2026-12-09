@@ -22,6 +22,8 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 | 别人写不进我的 `out/`             | ❌  | ✅                |
 | 我改不了 `inbox/`（自己或别人的） | ❌  | ✅                |
 | 跨节点写坏对方的产物              | ❌  | ✅                |
+| 在 `nodes/` 里伪造 sibling 节点   | ❌  | ✅                |
+| 往 `cas/` 里塞自己的文件          | ❌  | ✅                |
 | 内存/进程数硬顶，CPU 时间不设     | ❌  | ✅（CPU 靠墙钟）  |
 | 超时/崩溃留一窝子进程             | ❌  | ✅                |
 | 读别人的文件（bash `cat ../x`）   | ❌  | ❌（越界，见 §6） |
@@ -60,15 +62,15 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 
 目录权限按节点一次性设置，`icacls` 走 SID 而不是用户名：
 
-| 目录               | ACE                                                       | 现状               |
-| ------------------ | --------------------------------------------------------- | ------------------ |
-| `nodes/<id>/inbox` | `(OI)(CI)(DENY)(WD,AD,DC)` 给当前用户 —— 内容不可改不可加 | 已接（`readOnly`） |
-| `nodes/<id>/out`   | `(OI)(CI)(M)` 允许（可写）                                | 已接（`writable`） |
-| `nodes/<id>/work`  | 同 `out`                                                  | 已接（`writable`） |
-| `nodes/`（父）     | `(OI)(CI)(RX)` —— 只读遍历                                | 未接，靠继承权限   |
-| `cas/`             | `(OI)(CI)(RX)` 且**不给写**（写 CAS 是宿主的活）          | 未接，靠继承权限   |
+| 目录               | ACE                                                       | 现状                            |
+| ------------------ | --------------------------------------------------------- | ------------------------------- |
+| `nodes/<id>/inbox` | `(OI)(CI)(DENY)(WD,AD,DC)` 给当前用户 —— 内容不可改不可加 | 已接（`readOnly`）              |
+| `nodes/<id>/out`   | `(OI)(CI)(M)` 允许（可写），收完产物再改 `DENY` 冻上      | 已接（`writable` → `readOnly`） |
+| `nodes/<id>/work`  | 同 `out`                                                  | 已接（`writable`）              |
+| `nodes/`（父）     | `(DENY)(WD,AD,DC)`，**不带继承位**：只在里面建不了条目    | 已接（`seal`，run 期间）        |
+| `cas/`             | 同上；写 CAS 是宿主的活，agent 一份也不该塞进来           | 已接（`seal`，run 期间）        |
 
-现状只有 `schedule.ts` 在每节点上锁/解锁（`writable` ×2 + `readOnly`），父目录与 `cas/` 还没显式设。
+父目录的 DENY 不继承是刻意的：`nodes/web/` 既是节点目录又是它子节点的父目录，继承下去宿主自己就建不了 `nodes/web/<child>`。宿主需要写明时走 `withWritableDir()` 开一个串行的短窗口（先 `unseal`、写完立刻 `seal`），窗口只在建节点目录和写 CAS 时出现。
 
 **坑（必须写进实现备注）**：ACL 求值 DENY 优先于 ALLOW，且继承的 DENY 会压过子目录的显式 ALLOW。所以：
 
@@ -81,11 +83,13 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 
 ### 3.3 必须开的例外
 
-只读会把正常工具打死，下面这些不例外就跑不起来。**当前实现只对 `inbox` 加了 DENY、对 `out`/`work` 加了 ALLOW，其余路径仍是继承权限，所以这些例外是"自然成立"，不是逐条配置出来的**——哪天把父目录也收紧，这份清单就得变成真的白名单：
+只读会把正常工具打死，下面这些不例外就跑不起来。**当前实现只封了 `inbox`、`cas/`、`nodes/`，`out`/`work` 显式 ALLOW，其余路径仍是继承权限**，所以这些例外是"自然成立"，不是逐条配置出来的：
 
 - `%TEMP%`、`%LOCALAPPDATA%\opencode`：可写（缓存、LSP、日志）。
 - `OPENCODE_CONFIG_DIR`：可写（会话状态要落盘）。
 - `%USERPROFILE%\.gitconfig`、`node_modules/.cache`：按需只读放行。
+
+另有一条同用户漏洞要记住：ACL 拦的是**当前用户**的写位，而 agent 的 bash 与之同用户，所以一个存心捣乱的节点可以自己 `icacls .. /grant` 把父目录解开。这挡的是"顺手写坏"，不是恶意。
 
 ## 4. Linux 落地（M3 后段，仅 CLI）
 

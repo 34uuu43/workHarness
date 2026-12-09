@@ -53,6 +53,8 @@ export class Rpc {
   #nextId = 1
   #buffer = ''
   #closed: RpcClosedError | null = null
+  /** `stdin.end()` 之后就不能再写了 —— 关会话与回权限应答会撞在一起。 */
+  #ended = false
 
   constructor(readonly options: RpcOptions) {
     const spec = spawnSpec(options.command, options.args)
@@ -102,6 +104,7 @@ export class Rpc {
   }
 
   async close(): Promise<void> {
+    this.#ended = true
     if (this.#child.exitCode !== null) return
     this.#child.stdin.end()
     const exited = new Promise<void>((resolve) => this.#child.once('close', () => resolve()))
@@ -110,6 +113,7 @@ export class Rpc {
   }
 
   #write(message: Json): void {
+    if (this.#ended) return
     this.#child.stdin.write(`${JSON.stringify(message)}\n`)
   }
 
@@ -164,10 +168,11 @@ export class Rpc {
     void this.options
       .onRequest(method, params)
       .then((result) => {
-        if (this.#closed === null) this.#write({ jsonrpc: '2.0', id, result })
+        if (this.#ended || this.#closed !== null) return
+        this.#write({ jsonrpc: '2.0', id, result })
       })
       .catch((error: unknown) => {
-        if (this.#closed !== null) return
+        if (this.#ended || this.#closed !== null) return
         this.#write({
           jsonrpc: '2.0',
           id,

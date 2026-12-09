@@ -23,18 +23,19 @@
 - [x] CAS：内容寻址、临时文件+原子改名、读取重算哈希、损坏报 `artifact-corrupt`
 - [x] board 只追加（已通）+ 按层 `inputs.jsonl` 索引（已写，尚无读者）
 - [x] 契约：`isNodeId`（允许 `a/b-1`）、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`（ADR-0006）
-- [x] 运行期扩节点：`wh_spawn` 工具、id 规则、节点 500/子 8/深度 4 + 会话 200/并发 4 五道闸、await 与并行、失败作为返回值、spawn 日志与回放对账
+- [x] 运行期扩节点：`wh_spawn` 工具、id 规则、节点 500/子节点按深度 8·4·2·1/深度 4 + 会话 200/并发 4 五道闸、await 与并行、失败作为返回值、spawn 日志与回放对账
 - [x] `join`/`tool` 节点宿主内执行：排序拼 `inbox/` 写 `out/summary.md`，零 token、不占并发（工具名只进标题，不做分发）
 - [x] `inbox` 只读（ACL DENY 写，ADR-0007）；`out`/`work` 可写
-- [ ] `cas/`、`nodes/` 父目录只读（目前只对每节点 `inbox` 上锁，其余靠继承权限）
+- [x] `cas/`、`nodes/` 父目录在 run 中封住（`seal` 只封目录自身的 WD/AD/DC，不继承；宿主写入走 `withWritableDir` 短窗口），run 收尾解封 —— agent 建不了假兄弟节点、塞不进 CAS
 - [x] 每节点 job object 围栏：内存与进程数上限，结束一律 `TerminateJobObject`（CPU 时间不设 job 上限，靠墙钟 cancel）
 - [x] 隔离 I1：`external_directory: ask` + 路径允许清单回调，节点目录不在 git 仓库内
 - [x] 权限档位：按 depth 切 `mode`（depth ≥2 关 `webfetch`、收 `bash`）
-- [ ] 深度降权补齐：`webfetch`/`websearch` 按档已关，`bash` 只在 leaf 档禁；"禁 git push"与"按深度收窄可 spawn 数"未做（全局深度上限 4 已在 spawn 判）
+- [x] 深度降权补齐：`webfetch`/`websearch` 按档已关，`bash` 只在 leaf 档禁；子节点（depth ≥ 1）的 `git push` 在权限回调里拒掉；可开子节点数按深度减半（8/4/2/1，`childCap`）
+- [x] 运行期 `diskBytes` 计量：每个工具落地后量 `out/`+`work/`（1 秒最多一次），超了立刻掐会话；收尾再量一次，超了记 `budget-exceeded`。`inbox/` 归 `pack-overflow` 管，`agent/`（opencode 配置，含 node_modules）不计入
 - [x] node 状态机运行时（`harness board` 按 spawner 缩进归组；图表视图仍是计划）
 - [x] 闸门前可中断、闸门后可恢复（`approve()`；跨 run 恢复走 9）
 - [x] `harness run <graph>` / `harness board` / `harness trace <runId> <node> --show pack` / `harness resume <runId>` 可用；`--input name=path` 载入 CAS，`--provider` 注入 provider JSON，人工闸门在 TTY 里问人、`--yes` 或非 TTY 自动放行
-- 进展：参考图整条链用真模型连跑 3 次成功（`web`/`docs` 真开会话，`digest` 闸门自动放行后按 8192 上限截断，`publish` 落盘，run `succeeded`）；中途一张 `docs` 因翻目录耗尽回合没写 summary，据此把权限闸门放宽到安装根并提示「别翻 node_modules」。拒绝码三个都真机验过：`MAX_NODES=1` → `node-limit-reached`、`MAX_SESSIONS_PER_RUN=1` → `session-limit-reached`、篡改记录入参哈希后 `resume` → `replay-diverged` 且 run `failed`；前两次父节点都正常收尾、run `succeeded`。`resume` 之前会另开新 run，已修成追加到原 run。闸门也真机走过一遍：`scripts/gate-check.ts` 停在 `awaiting-approval` 后取消（记 `cancelled`），`resume` 自动放行跑完 `succeeded`。`inbox` 写保护在 run 进行中实查过 ACL（DENY CreateFiles/AppendData）并试写被拒；run 后 `out/` 只有 `summary.md`
+- 进展：参考图整条链用真模型连跑 3 次成功（`web`/`docs` 真开会话，`digest` 闸门自动放行后按 8192 上限截断，`publish` 落盘，run `succeeded`）；中途一张 `docs` 因翻目录耗尽回合没写 summary，据此把权限闸门放宽到安装根并提示「别翻 node_modules」。拒绝码三个都真机验过：`MAX_NODES=1` → `node-limit-reached`、`MAX_SESSIONS_PER_RUN=1` → `session-limit-reached`、篡改记录入参哈希后 `resume` → `replay-diverged` 且 run `failed`；前两次父节点都正常收尾、run `succeeded`。`resume` 之前会另开新 run，已修成追加到原 run。闸门也真机走过一遍：`scripts/gate-check.ts` 停在 `awaiting-approval` 后取消（记 `cancelled`），`resume` 自动放行跑完 `succeeded`。`inbox` 写保护在 run 进行中实查过 ACL（DENY CreateFiles/AppendData）并试写被拒；run 后 `out/` 只有 `summary.md`。后补的两道也真机走过：闸门停住时宿主试写 `nodes/`、`cas/` 都被拒（run 后全部可写、整棵 data 能删净）；`diskBytes=32768` 下节点写完 512 KB 当场被掐、记 `budget-exceeded`。`git push` 拒绝与按深度收窄子节点数只有单测；`git push` 让真模型推过两次，都是 `[perm] reject` 后收尾，据此加了「被拒就补一句续上」（见 ADR-0005 §4.1），补完后同一场景能写出被拒说明并 `succeeded`
 - **验收**：参考图连跑 3 次；`web` 的 `out/` 只有自己声明的产物、`inbox` 写不进去；父节点 spawn 出的子节点在 `board` 里按 spawner 缩进归组；把会话配额调到 2 后 spawn 第 3 个 agent 返回 `session-limit-reached` 而不是崩；把 `MAX_NODES` 调到 1 后 spawn 返回 `node-limit-reached`；任一 spawn 入参被改后回放报 `replay-diverged`；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复。<br>以上除「超包只在运行期拦（`pack-overflow`，lint 看不到图入参大小）」外均已在真机走过一遍。**已知洞**：bash 仍能读兄弟目录、能出网（`spikes/0001`）。
 
 ## M1.5 分发与平台（可与 M1 并行）

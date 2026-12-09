@@ -48,6 +48,8 @@ export interface SessionOptions {
   readonly resume?: string
   readonly mcpServers?: readonly Json[]
   readonly policy: PermissionPolicy
+  /** 每次权限决定后回调；执行器据此知道刚被拒过，不会被一句拒绝直接带停。 */
+  readonly onDecision?: (decision: 'once' | 'always' | 'reject' | null) => void
   readonly onSession: (sessionId: string) => void
 }
 
@@ -283,6 +285,7 @@ export class AcpSession {
     this.options.log(
       `[perm] ${decision ?? 'first'} ${String(toolCall['kind'] ?? '?')} ${String(toolCall['title'] ?? '').slice(0, 120)}`,
     )
+    this.options.onDecision?.(decision)
 
     const pick = (wanted: string): string | undefined =>
       options.find((option) => option.kind === wanted)?.optionId

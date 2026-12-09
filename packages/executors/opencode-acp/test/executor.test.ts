@@ -120,7 +120,7 @@ describe('执行一轮', () => {
     await collect(executor, request({ work, inbox, out }))
 
     const answers = (await lines(root)).filter((message) => message['result'] !== undefined)
-    expect(answers).toHaveLength(3)
+    expect(answers).toHaveLength(4)
     expect(answers[0]).toEqual({
       jsonrpc: '2.0',
       id: 9001,
@@ -136,6 +136,42 @@ describe('执行一轮', () => {
       id: 9003,
       result: { outcome: { outcome: 'selected', optionId: 'allow_once' } },
     })
+    // 根节点（depth 0）可以推。
+    expect(answers[3]).toEqual({
+      jsonrpc: '2.0',
+      id: 9004,
+      result: { outcome: { outcome: 'selected', optionId: 'allow_once' } },
+    })
+  })
+
+  it('子节点（depth ≥ 1）不许 git push，其余命令照放', async () => {
+    const { root, work, inbox, out } = await workspace()
+    const executor = new AcpExecutor(fake(root, 'ask'))
+    await collect(executor, request({ work, inbox, out }, 1))
+
+    const answers = (await lines(root)).filter((message) => message['result'] !== undefined)
+    expect(answers[3]).toEqual({
+      jsonrpc: '2.0',
+      id: 9004,
+      result: { outcome: { outcome: 'selected', optionId: 'reject' } },
+    })
+    expect(answers[0]).toEqual({
+      jsonrpc: '2.0',
+      id: 9001,
+      result: { outcome: { outcome: 'selected', optionId: 'allow_once' } },
+    })
+  })
+
+  it('被拒后模型若直接收尾，执行器补一句话续上，且只补一次', async () => {
+    const { root, work, inbox, out } = await workspace()
+    const executor = new AcpExecutor(fake(root, 'nudge'))
+    const events = await collect(executor, request({ work, inbox, out }))
+
+    const prompts = (await lines(root)).filter((message) => message['method'] === 'session/prompt')
+    expect(prompts).toHaveLength(2)
+    expect(JSON.stringify(prompts[1])).toContain('被权限闸门拒了')
+    expect(events.at(-1)).toMatchObject({ kind: 'done' })
+    expect(events.at(-1)).not.toHaveProperty('error')
   })
 
   it('取消发的是无 id 通知，并以 cancelled 收尾', async () => {

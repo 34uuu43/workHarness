@@ -1,5 +1,5 @@
 import { exec } from 'node:child_process'
-import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -17,15 +17,32 @@ import {
   type SpawnRequest,
   type Usage,
 } from '@wh/contracts'
-import { readOnly, resetTree, writable } from '@wh/sandbox'
+import { readOnly, resetTree, seal, unseal, writable } from '@wh/sandbox'
 import { commitOutputs } from './commit.ts'
 import { ledgerResolver, type SpawnRuntime } from './host.ts'
-import { inboxDir, nodeDir, outDir, runDir } from './layout.ts'
+import { casRoot, inboxDir, nodeDir, nodesRoot, outDir, runDir } from './layout.ts'
 import type { SessionPool } from './lease.ts'
 import { materialize } from './materialize.ts'
 import { ReplayDivergedError, type SpawnNode } from './spawn.ts'
 
 const run = promisify(exec)
+
+/** 目录树总字节。读不全（文件正被删/写）就按已知的算。 */
+async function treeBytes(dir: string): Promise<number> {
+  let total = 0
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      total += await treeBytes(path).catch(() => 0)
+    } else {
+      total += await stat(path).then(
+        (info) => info.size,
+        () => 0,
+      )
+    }
+  }
+  return total
+}
 
 /**
  * 宿主节点没有模型可蒸馏，只能按节点声明的上限截断，截在 UTF-8 边界上。
@@ -77,6 +94,7 @@ export class Scheduler {
   readonly #budgetHit = new Set<NodeId>()
   readonly #diverged = new Map<NodeId, ReplayDivergedError>()
   readonly #errors = new Map<NodeId, { readonly code: string; readonly message: string }>()
+  readonly #weighed = new Map<NodeId, number>()
   readonly #logs = new Map<NodeId, string[]>()
   #settled: ((status: string) => void) | null = null
   #idleWait: (() => void) | null = null
@@ -156,6 +174,12 @@ export class Scheduler {
       this.#nodes.set(node.id, node)
       this.#states.set(node.id, 'pending')
     }
+    // `cas/` 与 `nodes/` 是 run 期间 agent 最不该动的两个父目录：封住。
+    // 宿主自己的写入走 `withWritableDir` 开短窗口；run 收尾再统一解封（归档要能读能改）。
+    await mkdir(casRoot(dataRoot), { recursive: true })
+    await mkdir(nodesRoot(dataRoot, runId), { recursive: true })
+    await seal(casRoot(dataRoot))
+    await seal(nodesRoot(dataRoot, runId))
     await runtime.board({
       kind: 'run-start',
       graph: { id: graph.id, version: graph.version },
@@ -168,6 +192,7 @@ export class Scheduler {
     void this.#loop()
     const status = await settled
     await resetTree(runDir(dataRoot, runId)).catch(() => {})
+    await unseal(casRoot(dataRoot)).catch(() => {})
     await runtime.board({ kind: 'run-end', status })
     this.#pool.close()
   }
@@ -387,7 +412,7 @@ export class Scheduler {
 
           let stop = 'completed'
           for await (const event of events)
-            stop = await this.#event(node.id, event, stop, abort, budget.tokens)
+            stop = await this.#event(node.id, event, stop, abort, budget.tokens, budget.diskBytes)
           clearTimeout(timer)
           await this.#settleFromStop(node, stop)
         } finally {
@@ -411,6 +436,7 @@ export class Scheduler {
     stop: string,
     abort: AbortController,
     tokenCap: number,
+    diskCap: number,
   ): Promise<string> {
     switch (event.kind) {
       case 'usage': {
@@ -447,6 +473,8 @@ export class Scheduler {
           id,
           `${event.ok ? '✓' : '✗'} ${event.output.replace(/\s+/g, ' ').slice(0, 200)}`,
         )
+        // 磁盘只能边跑边量：等收尾时再量，进程可能已经把盘撑爆了。
+        await this.#weigh(id, diskCap, abort)
         return stop
       case 'text':
         await this.#appendLog(id, event.delta)
@@ -497,13 +525,64 @@ export class Scheduler {
     const assertError = await this.#assertGate(node)
     if (assertError !== null) return this.#fail(id, 'assert-failed', assertError)
 
+    await this.#deliver(node)
+  }
+
+  /**
+   * 两条收尾路径（执行器与宿主节点）共用：判磁盘上限 → 收产物 → 记账 → 冻结 `out`。
+   * 产物收完就冻上，别人再写也改不动已经交付的东西。
+   */
+  async #deliver(node: Node): Promise<void> {
+    const id = node.id
+    const cap = { ...this.options.graph.budget, ...node.budget }.diskBytes
+    const size = await this.#written(id)
+    if (size > cap) {
+      return this.#fail(
+        id,
+        'budget-exceeded',
+        `out+work 共 ${size} 字节，超过判别 ${cap}`,
+        'budget-exceeded',
+      )
+    }
     const committed = await commitOutputs({
       dataRoot: this.options.dataRoot,
       runId: this.options.runId,
       node,
     })
     await this.options.runtime.succeed(id, await this.#summary(id), committed.outputs)
+    await readOnly(outDir(this.options.dataRoot, this.options.runId, id)).catch(() => {})
     this.#move(id, 'succeeded')
+  }
+
+  /**
+   * 节点能自己写的那部分字节：`out/` + `work/`。
+   * 不算 `inbox/`（父递来的，`pack-overflow` 另管）与 `agent/`（宿主铺的 opencode 配置，
+   * 光 node_modules 就几 MB，算进去小预算根本没意义）。
+   */
+  async #written(id: NodeId): Promise<number> {
+    const base = nodeDir(this.options.dataRoot, this.options.runId, id)
+    const out = await treeBytes(outDir(this.options.dataRoot, this.options.runId, id)).catch(
+      () => 0,
+    )
+    const work = await treeBytes(join(base, 'work')).catch(() => 0)
+    return out + work
+  }
+
+  /**
+   * 量 out/work、超了就掐。只在工具落地后量，不按事件洪水刷盘；
+   * 同一节点 1 秒最多量一次，量不全（文件正在被写）就下次再说。
+   */
+  async #weigh(id: NodeId, cap: number, abort: AbortController): Promise<void> {
+    if (this.#budgetHit.has(id)) return
+    const now = Date.now()
+    if (now - (this.#weighed.get(id) ?? 0) < 1_000) return
+    this.#weighed.set(id, now)
+    const size = await this.#written(id)
+    if (size > cap) {
+      this.#budgetHit.add(id)
+      await this.#appendLog(id, `✗ out+work 共 ${size} 字节，超过判别 ${cap}`)
+      abort.abort()
+    }
   }
 
   async #settleFromStop(node: Node, stop: string): Promise<void> {
@@ -519,13 +598,7 @@ export class Scheduler {
     const assertError = await this.#assertGate(node)
     if (assertError !== null) return this.#fail(id, 'assert-failed', assertError)
 
-    const committed = await commitOutputs({
-      dataRoot: this.options.dataRoot,
-      runId: this.options.runId,
-      node,
-    })
-    await this.options.runtime.succeed(id, await this.#summary(id), committed.outputs)
-    this.#move(id, 'succeeded')
+    await this.#deliver(node)
   }
 
   async #fail(

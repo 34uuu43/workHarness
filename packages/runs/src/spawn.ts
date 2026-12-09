@@ -38,8 +38,17 @@ export const DEFAULT_SPAWN_LIMITS = {
   maxSessions: MAX_SESSIONS_PER_RUN,
 } as const
 
+/**
+ * 一个父节点能开几个子节点：根按 `maxChildren` 给，每深一层减半。
+ * 深度是降权维度，越深越发散只会让树失控（8 → 4 → 2 → 1）。
+ */
+export function childCap(maxChildren: number, depth: number): number {
+  return Math.max(1, Math.ceil(maxChildren / 2 ** depth))
+}
+
 export interface SpawnLimits {
   readonly maxNodes: number
+  /** 根节点能开几个；每深一层减半（8/4/2/1），越深的节点越窄。 */
   readonly maxChildren: number
   readonly maxDepth: number
   readonly maxSessions: number
@@ -231,8 +240,11 @@ export class SpawnController {
     if (this.#nodes.size >= this.limits.maxNodes) {
       return reject('node-limit-reached', `节点数已到 ${this.limits.maxNodes}`)
     }
-    if ((this.#children.get(parent.id) ?? 0) >= this.limits.maxChildren) {
-      return reject('children-limit-reached', `单个父节点最多 ${this.limits.maxChildren} 个子节点`)
+    if ((this.#children.get(parent.id) ?? 0) >= childCap(this.limits.maxChildren, parent.depth)) {
+      return reject(
+        'children-limit-reached',
+        `深度 ${parent.depth} 的节点最多 ${childCap(this.limits.maxChildren, parent.depth)} 个子节点`,
+      )
     }
     if (request.kind === 'agent' && this.#sessionsStarted >= this.limits.maxSessions) {
       return reject('session-limit-reached', `会话数已到 ${this.limits.maxSessions}`)

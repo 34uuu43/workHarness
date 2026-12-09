@@ -1,3 +1,4 @@
+import { withWritableDir } from '@wh/sandbox'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -49,16 +50,26 @@ export class Cas {
 
     if (await this.has(sha256)) return blob
 
-    await mkdir(dirname(target), { recursive: true })
-    const temp = `${target}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
-    await writeFile(temp, bytes)
-    try {
-      await rename(temp, target)
-    } catch (error) {
-      // 并发下目标可能刚被写上；只要内容一致就算成功。
-      await rm(temp, { force: true })
-      if (!(await this.has(sha256))) throw error
+    // 只有新建分片目录才需要往封住的 `cas/` 里加条目；分片已存在时写文件本身不被封。
+    const shard = dirname(target)
+    const fresh = !(await stat(shard).then(
+      () => true,
+      () => false,
+    ))
+    const write = async (): Promise<void> => {
+      await mkdir(shard, { recursive: true })
+      const temp = `${target}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
+      await writeFile(temp, bytes)
+      try {
+        await rename(temp, target)
+      } catch (error) {
+        // 并发下目标可能刚被写上；只要内容一致就算成功。
+        await rm(temp, { force: true })
+        if (!(await this.has(sha256))) throw error
+      }
     }
+    if (fresh) await withWritableDir(this.root, write)
+    else await write()
     return blob
   }
 

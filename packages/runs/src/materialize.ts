@@ -1,9 +1,19 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { withWritableDir } from '@wh/sandbox'
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Budget, ContextPack, Node, PackOrigin, RunId } from '@wh/contracts'
 import { Cas, hashOf } from './cas.ts'
 import { briefOf } from './brief.ts'
-import { briefPath, casRoot, inboxDir, levelIndexPath, nodeDir, outDir, workDir } from './layout.ts'
+import {
+  briefPath,
+  casRoot,
+  inboxDir,
+  levelIndexPath,
+  nodeDir,
+  nodesRoot,
+  outDir,
+  workDir,
+} from './layout.ts'
 import { planPack, writePack, type Resolver } from './pack.ts'
 import { levelOfNode } from './types.ts'
 
@@ -52,9 +62,19 @@ export async function materialize(options: MaterializeOptions): Promise<Material
       ...(options.now === undefined ? {} : { now: options.now }),
     }))
 
-  await mkdir(inboxDir(dataRoot, runId, node.id), { recursive: true })
-  await mkdir(outDir(dataRoot, runId, node.id), { recursive: true })
-  await mkdir(workDir(dataRoot, runId, node.id), { recursive: true })
+  // 建节点目录要往封住的 `nodes/` 里加条目，开个窗口；建完就封回去。
+  // 目录已经在了（resume/重放）就不用开窗口。
+  const build = async (): Promise<void> => {
+    await mkdir(inboxDir(dataRoot, runId, node.id), { recursive: true })
+    await mkdir(outDir(dataRoot, runId, node.id), { recursive: true })
+    await mkdir(workDir(dataRoot, runId, node.id), { recursive: true })
+  }
+  const exists = await stat(dir).then(
+    () => true,
+    () => false,
+  )
+  if (exists) await build()
+  else await withWritableDir(nodesRoot(dataRoot, runId), build)
 
   for (const entry of pack.entries) {
     const bytes = await cas.get({ sha256: entry.sha256, size: entry.bytes })

@@ -39,6 +39,12 @@ export interface AcpExecutorOptions {
   readonly root?: string
 }
 
+/**
+ * 认 `git push`，也认 `git -C <dir> push`、`git.exe push`、`& git push`。
+ * 只按标题里的命令文本判，不解析 shell。
+ */
+const PUSH = /(^|[\s&;|(])git(\.exe)?(\s+-C\s+\S+)?\s+push\b/i
+
 export class AcpExecutor extends BaseExecutor {
   readonly kind = 'opencode-acp'
   readonly #sessions = new Map<string, AcpSession>()
@@ -76,6 +82,12 @@ export class AcpExecutor extends BaseExecutor {
       return roots.some((root) => absolute === root || !relative(root, absolute).startsWith('..'))
     }
     return (request) => {
+      // 子节点一律不许推：谁推谁写远端历史，得由人拍板；根节点（人直接派的活）放行。
+      if (req.depth >= 1 && PUSH.test(request.title)) {
+        if (process.env.WH_DEBUG !== undefined)
+          console.error('[policy] git push 被拒', request.title)
+        return 'reject'
+      }
       if (request.tool === 'bash' || request.tool === 'execute') return 'once'
       const paths = collectPaths(request)
       if (paths.length > 0 && !paths.every(inside)) {
@@ -109,44 +121,57 @@ export class AcpExecutor extends BaseExecutor {
 
     let bridge: SpawnBridge | null = null
     let fence: Fence | null = null
-    let session: AcpSession | null = null
     let onAbort: (() => void) | null = null
+    /** 上一条工具调用是不是刚被拒；真机实测被拒后模型常直接收尾，得补一句话把轮次续上。 */
+    let rejectedLast = false
+    let nudged = false
 
     try {
       bridge = await openSpawnBridge(ctx.spawn)
       fence = openFence({ memoryBytes: MEMORY_BYTES, maxProcesses: MAX_PROCESSES })
       this.#fences.set(key, fence)
+      const bridgeUrl = bridge.url
+      const jobFence = fence
 
       // 编译产物优先；没有就用 `.ts` 源码（Node 22 自带类型擦除）。
       const compiled = fileURLToPath(new URL('./mcp-entry.js', import.meta.url))
       const entry = existsSync(compiled)
         ? compiled
         : fileURLToPath(new URL('./mcp-entry.ts', import.meta.url))
-      session = new AcpSession({
-        command: this.options.command ?? 'opencode',
-        args: this.options.args ?? ['acp', '--pure', '--cwd', req.paths.work],
-        cwd: req.paths.work,
-        env: {
-          ...process.env,
-          ...this.options.env,
-          ...req.env,
-          OPENCODE_CONFIG_DIR: agentDir,
-        },
-        log: ctx.log,
-        ...(req.resumeToken === undefined ? {} : { resume: req.resumeToken }),
-        mcpServers: [mcpServerEntry(entry, bridge.url)],
-        policy: this.#policy(req),
-        onSession: () => {},
-      })
-      this.#sessions.set(key, session)
+      const spawn = async (resumeToken?: string): Promise<AcpSession> => {
+        const created = new AcpSession({
+          command: this.options.command ?? 'opencode',
+          args: this.options.args ?? ['acp', '--pure', '--cwd', req.paths.work],
+          cwd: req.paths.work,
+          env: {
+            ...process.env,
+            ...this.options.env,
+            ...req.env,
+            OPENCODE_CONFIG_DIR: agentDir,
+          },
+          log: ctx.log,
+          ...(resumeToken === undefined ? {} : { resume: resumeToken }),
+          mcpServers: [mcpServerEntry(entry, bridgeUrl)],
+          policy: this.#policy(req),
+          onDecision: (decision) => {
+            rejectedLast = decision === 'reject'
+          },
+          onSession: () => {},
+        })
+        await created.open(tier, model)
+        jobFence.assign(created.pid)
+        this.#sessions.set(key, created)
+        ctx.log(`[acp] 会话 ${created.sessionId}（${tier}，${model}）`)
+        return created
+      }
 
-      const abort = (): void => session?.cancel()
+      const abort = (): void => this.#sessions.get(key)?.cancel()
       onAbort = abort
       ctx.signal.addEventListener('abort', abort, { once: true })
 
+      let current: AcpSession
       try {
-        await session.open(tier, model)
-        fence.assign(session.pid)
+        current = await spawn(req.resumeToken)
       } catch (error) {
         ctx.signal.removeEventListener('abort', abort)
         yield {
@@ -161,29 +186,69 @@ export class AcpExecutor extends BaseExecutor {
         return
       }
 
-      ctx.log(`[acp] 会话 ${session.sessionId}（${tier}，${model}）`)
       const brief = await briefOf(req).catch(() => '（brief.md 读不到）')
+      let next = `${brief}\n\n${PROMPT}`
 
-      // 若在开进程/建会话期间就被取消，`cancel()` 会打上标记，`prompt()` 见到标记直接以
-      // cancelled 收尾、不再发请求 —— 因为 cancel 早于 prompt 到达时服务端会把它丢掉。
-      if (ctx.signal.aborted) session.cancel()
-      void session.prompt(`${brief}\n\n${PROMPT}`).catch((error: unknown) => {
-        ctx.log(`[acp] prompt 结束异常：${error instanceof Error ? error.message : String(error)}`)
-      })
+      while (true) {
+        // 若在开进程/建会话期间就被取消，`cancel()` 会打上标记，`prompt()` 见到标记直接以
+        // cancelled 收尾、不再发请求 —— 因为 cancel 早于 prompt 到达时服务端会把它丢掉。
+        if (ctx.signal.aborted) current.cancel()
+        const text = next
+        next = FOLLOW_UP
+        void current.prompt(text).catch((error: unknown) => {
+          ctx.log(
+            `[acp] prompt 结束异常：${error instanceof Error ? error.message : String(error)}`,
+          )
+        })
 
-      for await (const event of session.events()) {
-        if (event.kind === 'done') {
-          yield { ...event, resumeToken: session.sessionId }
+        let nudge = false
+        let finished = false
+        const canNudge = (): boolean => rejectedLast && !nudged && !ctx.signal.aborted
+        for await (const event of current.events()) {
+          if (event.kind === 'done') {
+            finished = true
+            // 被拒一次就把轮次带停是模型常态：补一句话续上，只补一次，别成死循环。
+            if (event.stopReason === 'completed' && canNudge()) {
+              nudge = true
+              break
+            }
+            yield { ...event, resumeToken: current.sessionId }
+            return
+          }
+          // 又来一次工具调用，说明模型自己接着干了，拒绝标记自动作废。
+          if (event.kind === 'tool-call') rejectedLast = false
+          yield event
+        }
+        // opencode 的 ACP 进程常在一轮结束时直接退出，`done` 可能来不及推出来；
+        // 没见到 done 也可能是"被拒后收了尾"，同样补一句。
+        if (!finished && canNudge()) nudge = true
+        if (nudge) {
+          nudged = true
+          rejectedLast = false
+          ctx.log('[acp] 一句拒绝就把轮次带停了，补一句继续')
+        }
+        if (!nudge) break
+
+        // 一轮结束后 opencode 的 ACP 进程通常已经退出，续轮只能重开进程、`session/load` 接回原会话。
+        const resumeToken = current.sessionId
+        await current.close().catch(() => {})
+        try {
+          current = await spawn(resumeToken)
+        } catch (error) {
+          ctx.log(`[acp] 续轮拉不起来：${error instanceof Error ? error.message : String(error)}`)
+          yield { kind: 'done', stopReason: 'completed', resumeToken }
           return
         }
-        yield event
       }
 
       yield { kind: 'done', stopReason: ctx.signal.aborted ? 'cancelled' : 'completed' }
     } finally {
       if (onAbort !== null) ctx.signal.removeEventListener('abort', onAbort)
+      await this.#sessions
+        .get(key)
+        ?.close()
+        .catch(() => {})
       this.#sessions.delete(key)
-      await session?.close().catch(() => {})
       await fence?.close().catch(() => {})
       this.#fences.delete(key)
       await bridge?.close().catch(() => {})
@@ -202,9 +267,14 @@ const PROMPT = [
   '路径都相对 cwd（work/）写；安装目录之外的东西先别管，够不着就算了。',
   'node_modules、.git 别翻，翻也翻不出结论。',
   '找不到材料就用现有输入作答，别一直翻；务必留出写 summary 的时间。',
+  '某条命令被拒（reason 提示 rejected）就换个做法继续，别停；子节点没有 push 权限，推不了就把结果写进 summary。',
   '结束时必须写 ../out/summary.md，≤8 KB，只写结论与留给父节点的话。',
   '需要子节点就调 `wh_spawn`；它默认等子节点结束并回摘要。',
 ].join('\n')
+
+/** 被权限拒掉后用来续轮的一句话：只补一次，别让它变成无限重试。 */
+const FOLLOW_UP =
+  '刚才那条命令被权限闸门拒了，不用重试同一条：换别的办法把任务做完，最后务必写 ../out/summary.md。'
 
 const sessionKey = (req: RunRequest): string => `${req.runId}/${req.nodeId}`
 

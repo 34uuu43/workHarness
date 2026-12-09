@@ -17,8 +17,12 @@ export function runDir(dataRoot: string, runId: RunId): string {
   return join(runsRoot(dataRoot), runId)
 }
 
-export function nodeDir(dataRoot: string, runId: RunId, node: NodeId): string {
-  return join(runDir(dataRoot, runId), 'nodes', node)
+export const nodeDir = (dataRoot: string, runId: RunId, node: NodeId): string =>
+  join(runDir(dataRoot, runId), 'nodes', node)
+
+/** 一级容器：所有节点目录的父目录，run 进行中封住（见 sandbox `seal`）。 */
+export function nodesRoot(dataRoot: string, runId: RunId): string {
+  return join(runDir(dataRoot, runId), 'nodes')
 }
 
 /**

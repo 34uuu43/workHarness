@@ -342,7 +342,8 @@ describe('取消', () => {
   it('取消在跑的节点，run-end 是 cancelled', async () => {
     const h = await harness(graph([node('a'), node('b')]), stub({ hang: ['a', 'b'] }))
     const done = h.scheduler.start()
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await until(() => h.scheduler.state(nodeId('a')) === 'running')
+    await until(() => h.scheduler.state(nodeId('b')) === 'running')
     h.scheduler.cancel()
     await done
     expect(h.scheduler.state(nodeId('a'))).toBe('cancelled')
@@ -383,6 +384,63 @@ describe('取消', () => {
     await h.scheduler.start()
     expect(seen.result).toMatchObject({ state: 'rejected', code: 'session-limit-reached' })
     expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
+  }, 20_000)
+
+  it('out+work 超过 diskBytes 就在收尾时判 budget-exceeded', async () => {
+    const executor: Executor = {
+      kind: 'stub',
+      capabilities: () => [],
+      async cancel() {},
+      async *run(req: RunRequest): AsyncIterable<RunEvent> {
+        await mkdir(join(req.paths.work, '..', 'out'), { recursive: true })
+        await writeFile(join(req.paths.work, '..', 'out', 'summary.md'), 'x'.repeat(4096), 'utf8')
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const h = await harness(graph([node('root', { budget: { diskBytes: 1024 } })]), executor)
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('root'))).toBe('budget-exceeded')
+    const events = await kinds(h.dataRoot)
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: 'node-failed', code: 'budget-exceeded' }),
+    )
+  }, 20_000)
+
+  it('run 进行中 `nodes/` 与 `cas/` 父目录封住，agent 建不了假节点、塞不进 store', async () => {
+    let dataRoot = ''
+    const tryWrite = async (target: string): Promise<string> => {
+      const mark = await writeFile(target, 'x', 'utf8').then(
+        () => 'wrote',
+        () => 'blocked',
+      )
+      await rm(target, { force: true })
+      return mark
+    }
+    const executor: Executor = {
+      kind: 'stub',
+      capabilities: () => [],
+      async cancel() {},
+      async *run(req: RunRequest): AsyncIterable<RunEvent> {
+        const out = join(req.paths.work, '..', 'out')
+        await mkdir(out, { recursive: true })
+        const sibling = await tryWrite(join(req.paths.work, '..', '..', 'evil'))
+        const store = await tryWrite(join(dataRoot, 'cas', 'evil'))
+        await writeFile(join(out, 'summary.md'), `${sibling}/${store}`, 'utf8')
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const h = await harness(graph([node('root')]), executor)
+    dataRoot = h.dataRoot
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
+    const expectBlocked = process.platform === 'win32' ? 'blocked' : 'wrote'
+    const summary = await readFile(
+      join(h.dataRoot, 'runs', 'r1', 'nodes', 'root', 'out', 'summary.md'),
+      'utf8',
+    )
+    expect(summary).toBe(`${expectBlocked}/${expectBlocked}`)
   }, 20_000)
 
   it('执行器自己报的错误码原样记进 board，不被 summary-missing 盖掉', async () => {

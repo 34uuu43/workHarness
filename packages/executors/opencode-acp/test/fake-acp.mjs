@@ -25,6 +25,7 @@ const send = (payload) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...payload })}\n`)
 
 const session = { id: 'sess-1' }
+let rounds = 0
 
 async function handle(message) {
   record(message)
@@ -96,6 +97,27 @@ function round(sessionId) {
       ask(9001, 'bash', 'bash: echo hi')
       ask(9002, 'external_directory', 'C:\\Windows\\nope')
       ask(9003, 'external_directory', '..\\inbox\\summary.md')
+      ask(9004, 'execute', 'git push origin main')
+    }
+
+    // 第一轮只发一条必被拒的请求就收尾，复现"被拒即停"；第二轮正常收尾。
+    if (mode === 'nudge' && rounds++ === 0) {
+      send({
+        id: 9101,
+        method: 'session/request_permission',
+        params: {
+          sessionId,
+          toolCall: {
+            toolCallId: 'call-9101',
+            title: 'C:\\Windows\\nope',
+            kind: 'external_directory',
+          },
+          options: [
+            { optionId: 'allow_once', kind: 'allow_once' },
+            { optionId: 'reject', kind: 'reject_once' },
+          ],
+        },
+      })
     }
 
     finish({ stopReason: 'end_turn', usage: { inputTokens: 123, outputTokens: 45 } })
