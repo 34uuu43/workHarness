@@ -24,10 +24,12 @@ export interface Materialized {
   readonly dir: string
 }
 
-/** 写临时文件再改名，避免读者看到半个文件。 */
+/** 写临时文件再改名，避免读者看到半个文件。并发写同一目标时靠唯一后缀区分。 */
+let tempSeq = 0
 async function place(target: string, bytes: Uint8Array): Promise<void> {
   await mkdir(dirname(target), { recursive: true })
-  const temp = `${target}.${process.pid}.tmp`
+  tempSeq += 1
+  const temp = `${target}.${process.pid}-${tempSeq}.tmp`
   await writeFile(temp, bytes)
   await rename(temp, target)
 }
@@ -76,15 +78,28 @@ interface LevelRecord {
 /**
  * 每层一份只读索引：同一份字节在同一层只登记一次，重复引用合并进 by。
  * 索引只记 hash，不放字节；子节点的 inbox 仍是各自独立的副本。
+ * 同层的节点会并发物化，读-改-写必须串行，否则后写的会盖掉先写的。
  */
-async function indexLevel(
+const levelWrites = new Map<string, Promise<void>>()
+
+function indexLevel(
   dataRoot: string,
   runId: RunId,
   level: string,
   pack: ContextPack,
 ): Promise<void> {
-  if (pack.entries.length === 0) return
   const file = levelIndexPath(dataRoot, runId, level)
+  const previous = levelWrites.get(file) ?? Promise.resolve()
+  const next = previous.then(() => writeLevel(file, pack))
+  levelWrites.set(file, next)
+  void next.finally(() => {
+    if (levelWrites.get(file) === next) levelWrites.delete(file)
+  })
+  return next
+}
+
+async function writeLevel(file: string, pack: ContextPack): Promise<void> {
+  if (pack.entries.length === 0) return
   const merged = new Map<string, LevelRecord>()
 
   const existing = await readFile(file, 'utf8').catch(() => '')
