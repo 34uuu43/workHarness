@@ -1,17 +1,23 @@
 # 待建部件
 
-按依赖序，一次只做一件；做完即跑验收，不绿不往下。**顺序以本表为准，roadmap 只管里程碑归属。**
+按依赖序，一次只做一件。**顺序以本表为准，roadmap 只管里程碑归属。**
+
+选定了动态图（ADR-0006）和 I2 沙箱（ADR-0007），所以运行期图与进程句柄必须**先于**执行器落地，否则执行器没有东西可调、也没有能杀的树。
 
 1. ~~graph：YAML 解析、深度、lint 六条~~（已完成）
 2. ~~runs：pack 物化/冻结、CAS、brief、收产物、board~~（已完成；inbox 真只读未做）
-3. executor-acp：进程池、`session/new`、`set_mode` 权限档、`request_permission` 策略回调、`session/cancel`、`session/load`、usage 记账
-4. sandbox：inbox 只读挂载 + work 围栏 + 预算 kill（I2）
-5. 状态机 + 调度器：ready 计算、失败传播、attempt 与重跑、闸门暂停/恢复
-6. board CLI：`run` / `board` / `trace --show pack` / `resume`
-7. 参考图跑通
+3. 契约扩展：`isNodeId`（允许 `a/b-1`）、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`
+4. 运行期图 + `wh_spawn`：id 规则、三道上限、await/并行、失败返回值、spawn 日志与对账；**先不接模型，用桩手调**
+5. job object 句柄：`spawn` 即建 job、句柄挂执行器、`killTree()` 一律 `TerminateJobObject`
+6. executor-acp：`session/new`、`set_mode` 权限档、`request_permission` 策略回调、`session/cancel`、`session/load`、usage 记账、`wh_spawn` 的 MCP 桥
+7. 目录 ACL 写保护：`inbox` 只读、`out`/`work` 可写、`cas` 只读；例外清单
+8. 调度器 + 状态机：ready、失败传播、attempt、闸门暂停/恢复
+9. board CLI：`run` / `board` / `trace --show pack` / `resume`
+10. 参考图跑通
 
 约束：
 
-- 3 之前不接真模型（4 之前先把链路用桩跑通）。
-- 权限档与深度降权由 3 的 `set_mode` 承担，不许靠提示词。
-- 每件都必须能在非 git 目录下从零跑一次。
+- 4 之前不写执行器；6 之前不接真模型。
+- 降权靠 `mode`，围栏靠 job，写保护靠 ACL —— 三者都不许用提示词代替。
+- 每件都必须能在**非 git 目录**下从零跑一次。
+- `share: level` 最后做，它要在已经只读的墙上开洞。

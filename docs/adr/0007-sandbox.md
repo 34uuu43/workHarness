@@ -1,0 +1,115 @@
+# ADR-0007 沙箱：进程围栏 + 写保护（I2）
+
+- 状态：**提案**（待批准）
+- 日期：2026-12-09
+- 前置：ADR-0004、ADR-0005、ADR-0006
+- 依据：`docs/spikes/0001`（bash 一律绕得过权限闸门）
+
+## 1. 问题
+
+I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃逸口：实测 `external_directory: 'deny'` 下 `echo hi > ../x` 照样写成，`Get-Content 任意绝对路径` 照样读。
+
+所以只要节点有 bash（多数节点都需要），"看不见兄弟"就是空话。要真兑现，只能往进程和文件系统这一层下沉。
+
+## 2. 先澄清 I2 到底买什么
+
+**I2 = 写保护 + 进程围栏。它不买读隔离。**
+
+这一点必须写死，否则又是一轮"文档说谎"：
+
+| 目标                              | I1  | I2                         |
+| --------------------------------- | --- | -------------------------- |
+| 别人写不进我的 `out/`             | ❌  | ✅                         |
+| 我改不了 `inbox/`（自己或别人的） | ❌  | ✅                         |
+| 跨节点写坏对方的产物              | ❌  | ✅                         |
+| 内存/CPU/进程数硬顶               | ❌  | ✅                         |
+| 超时/崩溃留一窝子进程             | ❌  | ✅                         |
+| 读别人的文件（bash `cat ../x`）   | ❌  | ❌（仍在 I1 的 read 闸门） |
+
+读隔离要等目录视图（junction 白名单），那是另一件事，见 §6。
+
+## 3. Windows 落地
+
+### 3.1 进程围栏（job object）
+
+- 每个节点一个 Job Object，创建即设：
+
+  | 限制                                 | 值                                 |
+  | ------------------------------------ | ---------------------------------- |
+  | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` | 开                                 |
+  | `JOB_OBJECT_LIMIT_JOB_MEMORY`        | `budget.memoryBytes`（默认 1 GiB） |
+  | `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`    | 16                                 |
+  | `JOB_OBJECT_LIMIT_JOB_TIME`          | `budget.wallMs` 的 1.5 倍，兜底    |
+  | `JOB_OBJECT_UILIMIT_HANDLES`         | 开                                 |
+
+- acp 进程 spawn 后立刻 `AssignProcessToJobObject`，整棵子树被自动收编。
+- 结束/失败/超时/取消一律 `TerminateJobObject`，**不靠 `child.kill()`**（kill 只杀一个）。
+- Job 句柄只由调度器持有，节点内进程拿不到。
+
+### 3.2 写保护（ACL）
+
+目录权限按节点一次性设置，`icacls` 走 SID 而不是用户名：
+
+| 目录               | ACE                                                       |
+| ------------------ | --------------------------------------------------------- |
+| `nodes/<id>/inbox` | `(OI)(CI)(DENY)(WD,AD,DC)` 给当前用户 —— 内容不可改不可加 |
+| `nodes/<id>/out`   | `(OI)(CI)(M)` 允许（可写）                                |
+| `nodes/<id>/work`  | 全允许                                                    |
+| `nodes/`（父）     | `(OI)(CI)(RX)` —— 只读遍历                                |
+| `cas/`             | `(OI)(CI)(RX)` 且**不给写**（写 CAS 是宿主的活）          |
+
+**坑（必须写进实现备注）**：ACL 求值 DENY 优先于 ALLOW，且继承的 DENY 会压过子目录的显式 ALLOW。所以：
+
+- `inbox` 上的 DENY 用**继承标记在 inbox 本身**，不加到 `nodes/`，否则 `out/` 会被一起锁死。
+- 要放行某条，只能在**同一层**写 ALLOW 且保证没有上层的 DENY；跨层"父 deny 子 allow"不管用。
+
+### 3.3 必须开的例外
+
+只读会把正常工具打死，下面这些不例外就跑不起来：
+
+- `%TEMP%`、`%LOCALAPPDATA%\opencode`：可写（缓存、LSP、日志）。
+- `OPENCODE_CONFIG_DIR`：可写（会话状态要落盘）。
+- `%USERPROFILE%\.gitconfig`、`node_modules/.cache`：按需只读放行。
+
+## 4. Linux 落地（M3 后段，仅 CLI）
+
+`bwrap` 或 `unshare` + bind mount：`inbox` ro、`out`/`work` rw、`--unshare-net` 关网。节点目录必须非 git 仓库这条同样适用。行为差异进下表。
+
+## 5. 平台差异表
+
+| 能力       | Windows                     | Linux                |
+| ---------- | --------------------------- | -------------------- |
+| 进程围栏   | Job Object（原生）          | cgroup v2            |
+| 写保护     | NTFS ACL                    | bind mount ro        |
+| 关网       | 见 §7，**不完整**           | `--unshare-net` 完整 |
+| 失败可见度 | `TerminateJobObject` 返回码 | SIGKILL              |
+
+## 6. 读隔离：先用 junction 视图（要你点头）
+
+先建一个 `nodes/<id>/view/`，只 junction 进允许看的目录（自己 `inbox` 一份、`share/` 若开），节点 cwd 指向 `view/work`。
+
+- 与"物化一律复制"不冲突：`inbox` 的内容仍是复制来的真实字节，junction 只是**目录入口**，不是产物存储。
+- 代价：breaking "完全无链接"这条措辞；Windows junction 需要 `FSCTL_SET_REPARSE_POINT`，Node 侧要 `mkdirlink`（`fs.symlink` type `junction`）。
+- 收益：`..` 走出去落在 `runs/<runId>/nodes/`，能翻到兄弟——但**读得到 ≠ 该看**，仍靠 I1。
+
+## 7. 关网在 M1 只做到 `webfetch: deny`
+
+Windows 上按进程关网要 WFP 或按路径的防火墙规则；`powershell.exe` 全机共用一条路径，按路径加规则会误伤并发节点。所以：
+
+- depth ≥2：`mode` 关 `webfetch`、关 `websearch`。
+- bash 里的 `curl`/`Invoke-WebRequest` **仍能出网**，记进已知洞，别写"已关网"。
+- M3 再评估 WFP 或给节点注入一个死掉代理的环境变量（`HTTPS_PROXY=127.0.0.1:9`），逼直连失败。
+
+## 8. 后果
+
+- 正面：`inbox` 真的不可写，跨节点写坏不再可能；超时/崩溃不再留孤儿进程；内存有硬顶。
+- 负面：
+  - 要写原生绑定（`node-windows-job` 类）或走 napi，Windows/Linux 两套。
+  - 建/收 ACL 有毫秒级开销，50 节点量级可忽略，但每个节点多一轮 `icacls` 调用。
+  - 残留 ACL 会让"把 run 目录拷到别的机器"后权限错乱（SID 不存在）——归档前要 `icacls /reset`。
+  - 只读会持续制造"某某工具要写缓存"的失败，例外清单会长。
+- 不做：网络完全隔离（§7）、跨平台一致行为（差异表兜）。
+
+## 9. 复核触发条件
+
+例外清单超过 10 条；或出现必须关网才能跑的节点类型。

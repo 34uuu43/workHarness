@@ -1,0 +1,119 @@
+# ADR-0006 图的形状：运行期扩节点（dynamic spawn）
+
+- 状态：**提案**（待批准）
+- 日期：2026-12-09
+- 取代：ADR-0004 后果段"图的形状是静态"那句
+- 依据：`docs/spikes/0001`（`mcpServers` 回调宿主已实测可用）
+
+## 1. 问题
+
+静态图里 `nodes`/`needs` 全是手写常量，最贵的一句设计话"父节点在 spawn 那一刻决定给什么"没有承担者——决定的人是写图的你。于是三件事做不到：
+
+- **取舍**：三条材料挑一条，静态只能全塞进去让子节点自己挑。
+- **重试环**：失败后带错误去修，静态只能整图重跑。
+- **不定宽 fan-out**：列表里今天 5 条明天 40 条，静态没法表达"按长度开 N 个"。
+
+实测已经确认：`session/new` 能挂宿主自建 stdio MCP，模型会真的调它。所以动态不是能不能做，是语义怎么钉。
+
+## 2. 决策
+
+图在运行期可扩。**但树仍是有界的树，不是任意图。**
+
+### 2.1 唯一扩口：`wh_spawn`
+
+宿主通过 MCP 给每个 agent 节点一个工具：
+
+```jsonc
+// wh_spawn 入参
+{
+  "name": "verify-doc-a", // 唯一用来说明用途，参与 id
+  "kind": "agent", // agent | tool
+  "contract": { "objective": "...", "format": "...", "boundaries": ["..."], "tools": [] },
+  "inputs": [{ "from": { "kind": "node", "node": "docs", "path": "summary.md" }, "as": "doc.md" }],
+  "needs": ["web"], // 可选，只许写已存在的 nodeId
+  "await": true, // 默认 false；true 时挂住到子节点终态
+  "outputs": [{ "path": "summary.md", "mediaType": "text/markdown" }],
+  "budget": { "tokens": 20000 },
+}
+```
+
+返回：
+
+```jsonc
+// await: false
+{ "nodeId": "web/verify-doc-a-1" }
+// await: true（终态才返回）
+{ "nodeId": "web/verify-doc-a-1", "state": "succeeded", "summary": "……摘要≤8 KB……" }
+// 失败同样返回，不抛给模型
+{ "nodeId": "web/verify-doc-a-1", "state": "failed", "code": "output-missing", "message": "缺 summary.md" }
+```
+
+失败返回而不是抛错，是为了让"带错误再 spawn 一个 fix"成为普通写法——这就是重试环，不需要 `retry` 语法。
+
+### 2.2 id 规则
+
+|            | 形态                   | 例                   |
+| ---------- | ---------------------- | -------------------- |
+| 手写节点   | slug，**不带 `/`**     | `web`、`digest`      |
+| 运行期节点 | `<spawner>/<slug>-<n>` | `web/verify-doc-a-1` |
+
+`n` 是 spawner 内的自增序号，不复用已终态的号。静态 id 不许含 `/`，运行期 id 必含 `/`，两者永不撞；`isNodeId` 按段校验，每段仍是 slug。
+
+### 2.3 依赖与等待
+
+- `needs` 元素还是 nodeId 字面量，可以是运行期拿到的字符串 —— **不引入表达式引擎**。
+- 要"等一批"，就由父节点再 spawn 一个 `kind: 'join'` 节点，`needs` 列出那批 id。
+- join 语义只有一个：**全等**。任一 need 失败 → join 变 `blocked`（可被人工或 `onNeedsFailure: continue` 放行）。
+- 不做"等任意"（race）。要 race 就开两个 join。
+
+### 2.4 防爆
+
+| 闸            | 默认                             | 落点                                             |
+| ------------- | -------------------------------- | ------------------------------------------------ |
+| 全 run 节点数 | 50                               | 运行期计数，超了 spawn 返回 `node-limit-reached` |
+| 单父节点子数  | 8                                | spawn 时判                                       |
+| 深度          | 4                                | spawn 时判，超了返回 `depth-limit-reached`       |
+| 并发          | `concurrency.maxConcurrentNodes` | 提交即排队，不拒绝                               |
+
+上限撞到是**返回值**，不是异常：父节点看到 `node-limit-reached` 还能自己收尾写 summary。
+
+### 2.5 回放
+
+动态图的回放不能只靠冻结包，必须靠 spawn 日志：
+
+- 每次 spawn 先写 `node-requested`（含入参、包清单哈希），建成后写 `node-spawned`（含最终 id）。
+- 重放时按 `node-requested` 序列逐个对账：入参哈希不一致 → `replay-diverged`，停。
+- 允许"重放但不再请求"（子图已冻结）。
+
+### 2.6 lint 降级（诚实版）
+
+| 项               | 静态图 | 有动态的图                   |
+| ---------------- | ------ | ---------------------------- |
+| 契约四段         | 拒     | 拒（spawn 时也再验一次）     |
+| 包大小           | 拒     | 拒（spawn 时）               |
+| 缺输入           | 拒     | 只能验字面量 id              |
+| `needs` 指向存在 | 拒     | 字面量拒；运行期 id 只验形状 |
+| 节点总数         | 拒     | 警告，不给硬结论             |
+| 深度             | 拒     | 只验静态链                   |
+
+### 2.7 契约与代码改动
+
+- `NodeId` 允许 `a/b-1` 形态；新增 `isNodeId`，静态 id 仍用 `isSlug`。
+- `Node.spawnedBy?: NodeId`（运行期节点必填，手写节点为空）。
+- `RunRequest` 增 `spawnedBy?`；`RunCtx` 增 `spawn(req): Promise<SpawnResult>`。
+- board 事件增 `node-requested` / `node-spawned`。
+- `MAX_NODES` 检查从 `compile` 挪到调度器；`compile` 只警告。
+
+## 3. 后果
+
+- 正面：真能取舍、能重试、能 map-reduce；父子之间是一次真正的函数调用，摘要当场返回。
+- 负面 / 需接受：
+  - 调度器形态变复杂：边跑边扩，全图计划不可预计算。
+  - lint 的保护力下降，更多错误只能在跑的时候发现（靠 spawn 时即时校验补）。
+  - 回放要与 spawn 日志强绑定，日志损坏即不可回放。
+  - 一个乱 spawn 的父节点能耗掉整个 run 的预算（有 MAX_NODES 和 `maxChildren` 兜，但仍然是风险）。
+  - 节点 id 不再是 yaml 里能一眼看全的东西，`trace` 必须能按 spawner 归组。
+
+## 4. 复核触发条件
+
+出现"父节点 spawn 了自己"导致深度失控；或 spawn 日志与 board 的其他事件对不上账。
