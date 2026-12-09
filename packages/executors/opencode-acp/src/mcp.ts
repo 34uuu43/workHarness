@@ -199,12 +199,18 @@ export interface McpHandle {
   close(): void
 }
 
-/** ACP `session/new` 要的 mcpServers 条目形状；`url` 是父进程的回调口。 */
+/**
+ * ACP `session/new` 要的 mcpServers 条目形状；`url` 是父进程的回调口。
+ *
+ * 起的是 `.ts` 源码：Node 22 自带类型擦除（`--experimental-strip-types`），
+ * 不依赖 `tsx`，也就不会因为 ACP 子进程的 cwd 是节点 `work/` 而解析不到。
+ * 编译产物在旁边时优先用 `.js`，那时不用任何 flag。
+ */
 export function mcpServerEntry(entry: string, url: string): Record<string, unknown> {
   return {
     name: 'wh',
     command: process.execPath,
-    args: ['--import', 'tsx', entry],
+    args: [...(entry.endsWith('.ts') ? ['--experimental-strip-types'] : []), entry],
     env: [{ name: 'WH_SPAWN_URL', value: url }],
   }
 }

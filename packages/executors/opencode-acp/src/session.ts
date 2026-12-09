@@ -2,10 +2,15 @@ import { existsSync } from 'node:fs'
 import type { RunEvent, Usage } from '@wh/contracts'
 import { Rpc, type Json } from './rpc.ts'
 
+interface ToolPart {
+  readonly type?: string
+  readonly content?: { readonly type?: string; readonly text?: string }
+}
+
 /** `session/update` 里我们认得的形状；其余原样丢给日志。 */
 interface Update {
   readonly sessionUpdate: string
-  readonly content?: { readonly type?: string; readonly text?: string }
+  readonly content?: { readonly type?: string; readonly text?: string } | readonly ToolPart[]
   readonly toolCallId?: string
   readonly title?: string
   readonly kind?: string
@@ -44,6 +49,13 @@ export interface SessionOptions {
   readonly mcpServers?: readonly Json[]
   readonly policy: PermissionPolicy
   readonly onSession: (sessionId: string) => void
+}
+
+/** 正文可能是单段，也可能是 `tool_call_update` 的 part 数组。 */
+function contentText(content: Update['content']): string {
+  if (content === undefined) return ''
+  if (Array.isArray(content)) return content.map((part) => part.content?.text ?? '').join('')
+  return (content as { readonly text?: string }).text ?? ''
 }
 
 /**
@@ -217,7 +229,7 @@ export class AcpSession {
 
     switch (update.sessionUpdate) {
       case 'agent_message_chunk': {
-        const text = update.content?.text ?? ''
+        const text = contentText(update.content)
         if (text !== '') this.#push({ kind: 'text', delta: text })
         return
       }
@@ -231,12 +243,19 @@ export class AcpSession {
         return
       }
       case 'tool_call_update': {
-        if (update.status === undefined) return
+        // 只有终态才值得记，`in_progress` 会刷屏。
+        if (
+          update.status !== 'completed' &&
+          update.status !== 'failed' &&
+          update.status !== 'error'
+        )
+          return
+        const text = contentText(update.content).trim()
         this.#push({
           kind: 'tool-result',
           callId: update.toolCallId ?? '',
           ok: update.status === 'completed',
-          output: update.title ?? update.status,
+          output: text === '' ? (update.title ?? update.status) : text,
         })
         return
       }
@@ -261,18 +280,21 @@ export class AcpSession {
       input: toolCall['rawInput'] ?? null,
       options,
     })
+    this.options.log(
+      `[perm] ${decision ?? 'first'} ${String(toolCall['kind'] ?? '?')} ${String(toolCall['title'] ?? '').slice(0, 120)}`,
+    )
+
+    const pick = (wanted: string): string | undefined =>
+      options.find((option) => option.kind === wanted)?.optionId
 
     const wanted =
       decision === null
-        ? (options.find((option) => option.kind === 'allow_once')?.optionId ?? options[0]?.optionId)
-        : (options.find((option) => option.kind === `allow_${decision}`)?.optionId ??
-          options.find((option) => option.optionId === decision)?.optionId ??
-          options.at(-1)?.optionId)
+        ? (pick('allow_once') ?? options[0]?.optionId)
+        : decision === 'reject'
+          ? (pick('reject_once') ?? pick('reject_always') ?? options.at(-1)?.optionId)
+          : (pick(`allow_${decision}`) ?? pick(decision) ?? options.at(-1)?.optionId)
 
-    if (wanted === undefined || decision === 'reject') {
-      return { outcome: { outcome: 'selected', optionId: wanted ?? 'reject' } }
-    }
-    return { outcome: { outcome: 'selected', optionId: wanted } }
+    return { outcome: { outcome: 'selected', optionId: wanted ?? 'reject' } }
   }
 }
 

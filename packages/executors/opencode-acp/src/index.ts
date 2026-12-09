@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +12,7 @@ import {
 } from '@wh/contracts'
 import { fenceCapability, openFence, type Fence } from '@wh/sandbox'
 import { openSpawnBridge, type SpawnBridge } from './bridge.ts'
-import { tierFor, writeAgentConfig, type PermissionTier, type ProviderConfig } from './config.ts'
+import { writeAgentConfig, type PermissionTier, type ProviderConfig } from './config.ts'
 import { mcpServerEntry } from './mcp.ts'
 import { AcpSession, type PermissionPolicy } from './session.ts'
 
@@ -45,21 +46,34 @@ export class AcpExecutor extends BaseExecutor {
     return ['stream', 'tools', 'resume', 'cancel', 'sandbox']
   }
 
-  /** 权限回调按路径来：`work`/`inbox` 放行，越界拒绝；`bash` 一律放行（路径闸门管不住它）。 */
+  /**
+   * 权限回调按路径来：只放行**本次 run 的目录**（节点自己的 `work`/`inbox`/`out` 与只读的
+   * `brief.md`/`pack.json`/`agent/` 都在下面；`nodes/`、`levels/` 同级，便于放临时脚本）。
+   * run 之外一律拒绝。`bash`（kind 是 `execute`）一律放行 —— 路径闸门管不住命令里的路径。
+   */
   #policy(req: RunRequest): PermissionPolicy {
-    const roots = [req.paths.work, req.paths.inbox]
-    const inside = (raw: string): boolean => {
-      const absolute = resolve(req.paths.work, raw)
-      return roots.some((root) => {
-        const back = relative(root, absolute)
-        return !back.startsWith('..')
-      })
-    }
+    const nodeDir = dirname(req.paths.work)
+    const runDir = dirname(nodeDir)
+    const roots = [nodeDir, runDir]
+    if (req.paths.share !== undefined) roots.push(req.paths.share)
 
+    /** 请求里会出现 `…\*`、带引号的路径、成段的命令行，先剥壳；整段命令直接放过。 */
+    const inside = (raw: string): boolean => {
+      const cleaned = raw
+        .replace(/([\\/])\*+$/, '')
+        .trim()
+        .replace(/^["']|["']$/g, '')
+      if (cleaned === '' || /[;|]/.test(cleaned)) return true
+      const absolute = resolve(req.paths.work, cleaned)
+      return roots.some((root) => absolute === root || !relative(root, absolute).startsWith('..'))
+    }
     return (request) => {
-      if (request.tool === 'bash') return 'once'
+      if (request.tool === 'bash' || request.tool === 'execute') return 'once'
       const paths = collectPaths(request)
-      if (paths.length > 0 && !paths.every(inside)) return 'reject'
+      if (paths.length > 0 && !paths.every(inside)) {
+        console.error('[policy] bad', JSON.stringify(paths.filter((p) => !inside(p)).slice(0, 4)))
+        return 'reject'
+      }
       return 'once'
     }
   }
@@ -92,7 +106,11 @@ export class AcpExecutor extends BaseExecutor {
       fence = openFence({ memoryBytes: MEMORY_BYTES, maxProcesses: MAX_PROCESSES })
       this.#fences.set(key, fence)
 
-      const entry = fileURLToPath(new URL('./mcp-entry.ts', import.meta.url))
+      // 编译产物优先；没有就用 `.ts` 源码（Node 22 自带类型擦除）。
+      const compiled = fileURLToPath(new URL('./mcp-entry.js', import.meta.url))
+      const entry = existsSync(compiled)
+        ? compiled
+        : fileURLToPath(new URL('./mcp-entry.ts', import.meta.url))
       session = new AcpSession({
         command: this.options.command ?? 'opencode',
         args: this.options.args ?? ['acp', '--pure', '--cwd', req.paths.work],
@@ -200,4 +218,4 @@ function collectPaths(request: { readonly input: unknown; readonly title: string
 const briefOf = (req: RunRequest): Promise<string> =>
   readFile(join(dirname(req.paths.work), 'brief.md'), 'utf8')
 
-export { tierFor }
+export { checkModel, tierFor } from './config.ts'

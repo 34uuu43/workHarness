@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { fenceSpawnOptions } from '@wh/sandbox'
+import { spawnSpec } from './spawn-spec.ts'
 
 export type Json = Record<string, unknown>
 
@@ -54,10 +55,12 @@ export class Rpc {
   #closed: RpcClosedError | null = null
 
   constructor(readonly options: RpcOptions) {
-    this.#child = spawn(options.command, [...options.args], {
+    const spec = spawnSpec(options.command, options.args)
+    this.#child = spawn(spec.file, [...spec.args], {
       cwd: options.cwd,
       env: options.env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      ...(spec.verbatim ? { windowsVerbatimArguments: true } : {}),
       ...fenceSpawnOptions(),
     })
     this.#child.stdout.setEncoding('utf8')
