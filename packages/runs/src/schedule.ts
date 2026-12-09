@@ -1,0 +1,482 @@
+import { exec } from 'node:child_process'
+import { appendFile, mkdir, readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { promisify } from 'node:util'
+import {
+  assertSummary,
+  canTransitionNode,
+  MAX_CONCURRENT_SESSIONS,
+  type Executor,
+  type GraphDef,
+  type Node,
+  type NodeId,
+  type NodeState,
+  type RunEvent,
+  type RunId,
+  type Usage,
+} from '@wh/contracts'
+import { readOnly, resetTree, writable } from '@wh/sandbox'
+import { commitOutputs } from './commit.ts'
+import { ledgerResolver, type SpawnRuntime } from './host.ts'
+import { nodeDir, runDir } from './layout.ts'
+import type { SessionPool } from './lease.ts'
+import { materialize } from './materialize.ts'
+
+const run = promisify(exec)
+
+export class NodeTransitionError extends Error {
+  readonly code = 'illegal-transition'
+  constructor(
+    readonly node: NodeId,
+    from: NodeState,
+    to: NodeState,
+  ) {
+    super(`${node} 不能从 ${from} 走到 ${to}`)
+    this.name = 'NodeTransitionError'
+  }
+}
+
+export interface SchedulerOptions {
+  readonly dataRoot: string
+  readonly runId: RunId
+  readonly graph: GraphDef
+  readonly runtime: SpawnRuntime
+  readonly executor: Executor
+}
+
+/**
+ * 调度器。**放行只算 `needs`，并发只在会话那一层**：
+ * 一次 `#drain()` 把当前能跑的都放出去，有节点落定就再算一轮。
+ *
+ * 三条硬规矩：
+ * - ready 只由 `needs` 全成功决定，别的关系不算。
+ * - 会话并发走池；`tool`/`join` 不占池。
+ * - 失败向下传染成 `blocked`，已终态的不再动。
+ */
+export class Scheduler {
+  readonly #states = new Map<NodeId, NodeState>()
+  readonly #nodes = new Map<NodeId, Node>()
+  readonly #aborts = new Map<NodeId, AbortController>()
+  readonly #usage = new Map<NodeId, Required<Usage>>()
+  readonly #budgetHit = new Set<NodeId>()
+  readonly #logs = new Map<NodeId, string[]>()
+  #settled: ((status: string) => void) | null = null
+  #idleWait: (() => void) | null = null
+  #version = 0
+  readonly #inflight = new Set<NodeId>()
+  #done = false
+  #status = 'running'
+
+  constructor(readonly options: SchedulerOptions) {}
+
+  /**
+   * 会话池只认 `SpawnController` 手上那一份：运行期 spawn 出来的子节点和静态节点
+   * 必须抢同一个池，否则两套并发各算各的，限额形同虚设。
+   */
+  get #pool(): SessionPool {
+    return this.options.runtime.controller.pool
+  }
+
+  state(id: NodeId): NodeState | undefined {
+    return this.#states.get(id)
+  }
+
+  usage(id: NodeId): Required<Usage> | undefined {
+    return this.#usage.get(id)
+  }
+
+  logs(id: NodeId): readonly string[] {
+    return this.#logs.get(id) ?? []
+  }
+
+  async start(): Promise<void> {
+    const { graph, runtime, dataRoot, runId } = this.options
+    // 图上的并发就是池宽；夹到硬顶内，别信手写值。
+    this.#pool.resize(Math.min(graph.concurrency.maxConcurrentSessions, MAX_CONCURRENT_SESSIONS))
+    runtime.seedGraph(graph.nodes, () => 'pending')
+    for (const node of graph.nodes) {
+      this.#nodes.set(node.id, node)
+      this.#states.set(node.id, 'pending')
+    }
+    await runtime.board({
+      kind: 'run-start',
+      graph: { id: graph.id, version: graph.version },
+      title: graph.title,
+    })
+
+    const settled = new Promise<string>((resolve) => {
+      this.#settled = resolve
+    })
+    void this.#loop()
+    const status = await settled
+    await resetTree(runDir(dataRoot, runId)).catch(() => {})
+    await runtime.board({ kind: 'run-end', status })
+    this.#pool.close()
+  }
+
+  /** 人工闸门放行；只有 `awaiting-approval` 能动。 */
+  async approve(id: NodeId): Promise<void> {
+    const state = this.#states.get(id)
+    if (state !== 'awaiting-approval')
+      throw new NodeTransitionError(id, state ?? 'pending', 'running')
+    this.#move(id, 'ready')
+    this.#notify()
+  }
+
+  /** 取消整 run：在跑的收 abort，没跑的直接掐掉。 */
+  cancel(): void {
+    this.#status = 'cancelled'
+    for (const [id, state] of this.#states) {
+      if (state === 'pending') this.#move(id, 'blocked')
+      else if (state === 'ready' || state === 'awaiting-approval') this.#move(id, 'cancelled')
+    }
+    for (const abort of this.#aborts.values()) abort.abort()
+    this.#pool.close()
+    this.#notify()
+  }
+
+  /**
+   * 唯一的推进循环。一次把当前能跑的都放出去，然后等到有状态变化再算下一轮。
+   * 只允许有一个循环在跑（由 `start` 起），状态变化只叫醒它，不再递归调用。
+   */
+  async #loop(): Promise<void> {
+    while (!this.#done) {
+      const ready = [...this.#states.entries()]
+        .filter(
+          ([id, state]) =>
+            (state === 'pending' || state === 'ready') &&
+            !this.#inflight.has(id) &&
+            this.#ready(id),
+        )
+        .map(([id]) => id)
+
+      const mark = this.#version
+      let started = 0
+      for (const id of ready) {
+        const node = this.#nodes.get(id)
+        if (node === undefined) continue
+        // 会话位在这里同步占：占不到就留在 pending，下一轮再说。
+        // 先放出去再排队的话，同一批里所有节点都会看到 active 还是 0，一起穿过闸。
+        const gated = node.gate?.kind === 'human' && this.#states.get(id) === 'pending'
+        const lease = node.kind === 'agent' && !gated ? this.#pool.tryAcquire() : null
+        if (node.kind === 'agent' && !gated && lease === null) continue
+        started += 1
+        void this.#launch(node, lease)
+      }
+
+      if (!this.#alive()) {
+        this.#finish()
+        return
+      }
+      // 放出去的那一批里可能已经有人落定并调过 `#notify()`，别把叫醒信号漏掉。
+      if (started > 0 && this.#version === mark) await Promise.resolve()
+      if (this.#version === mark) await this.#idle()
+    }
+  }
+
+  #alive(): boolean {
+    return [...this.#states.values()].some(
+      (state) =>
+        state === 'pending' ||
+        state === 'ready' ||
+        state === 'running' ||
+        state === 'awaiting-approval',
+    )
+  }
+
+  #idle(): Promise<void> {
+    return new Promise((resolve) => {
+      this.#idleWait = resolve
+    })
+  }
+
+  #finish(): void {
+    if (this.#done) return
+    this.#done = true
+    const bad = [...this.#states.values()].some(
+      (state) => state !== 'succeeded' && state !== 'skipped',
+    )
+    const status = this.#status === 'cancelled' ? 'cancelled' : bad ? 'failed' : 'succeeded'
+    this.#settled?.(status)
+  }
+
+  #ready(id: NodeId): boolean {
+    const node = this.#nodes.get(id)
+    if (node === undefined) return false
+    return (node.needs ?? []).every((need) => this.#states.get(need) === 'succeeded')
+  }
+
+  async #launch(node: Node, acquired: (() => void) | null): Promise<void> {
+    this.#inflight.add(node.id)
+    const lease = acquired
+    try {      if (node.gate?.kind === 'human' && this.#states.get(node.id) === 'pending') {
+        this.#move(node.id, 'awaiting-approval')
+        await this.options.runtime.board({
+          kind: 'node-awaiting',
+          node: node.id,
+          summary: node.gate.summary,
+        })
+        return
+      }
+
+      const before = this.#states.get(node.id)
+      if (before !== 'pending' && before !== 'ready') return
+      this.#move(node.id, 'ready')
+      // 占位到真正开跑之间仍可能被 cancel 掐掉（含 human 闸门放行后），位子在 finally 还。
+      if (this.#states.get(node.id) !== 'ready') return
+
+      const abort = new AbortController()
+      this.#aborts.set(node.id, abort)
+      this.#move(node.id, 'running')
+
+      try {
+        await this.options.runtime.board({
+          kind: 'node-running',
+          node: node.id,
+          executor: this.options.executor.kind,
+        })
+        const budget = { ...this.options.graph.budget, ...node.budget }
+        const { pack } = await materialize({
+          dataRoot: this.options.dataRoot,
+          runId: this.options.runId,
+          node,
+          depth: this.#depth(node.id),
+          budget,
+          resolve: ledgerResolver(this.options.runtime.ledger),
+        })
+        await this.options.runtime.board({
+          kind: 'pack-frozen',
+          node: node.id,
+          manifestSha: pack.manifestSha,
+          detail: `${pack.entries.length} 个输入 / ${pack.totalBytes} 字节`,
+        })
+        await this.#lock(node)
+
+        // 物化/上锁期间就可能被取消，此时监听器还没挂到执行器上。
+        if (abort.signal.aborted) {
+          const budget = this.#budgetHit.has(node.id)
+          await this.#fail(
+            node.id,
+            budget ? 'budget-exceeded' : 'cancelled',
+            budget ? '触到节点预算' : '启动前被取消',
+            budget ? 'budget-exceeded' : 'cancelled',
+          )
+          return
+        }
+
+        const timer = setTimeout(() => {
+          this.#budgetHit.add(node.id)
+          abort.abort()
+        }, budget.wallMs)
+
+        try {
+          const events = this.options.executor.run(
+            {
+              runId: this.options.runId,
+              nodeId: node.id,
+              ...(node.parent === undefined ? {} : { spawnedBy: node.parent }),
+              graph: { id: this.options.graph.id, version: this.options.graph.version },
+              depth: this.#depth(node.id),
+              paths: {
+                work: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/work`,
+                inbox: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/inbox`,
+              },
+              pack,
+              contract: node.contract,
+              skills: [],
+              budget,
+              env: {},
+            },
+            {
+              signal: abort.signal,
+              log: (line) => void this.#appendLog(node.id, line),
+              spawn: (request) => this.options.runtime.controller.spawn(node.id, request),
+            },
+          )
+
+          let stop = 'completed'
+          for await (const event of events)
+            stop = await this.#event(node.id, event, stop, abort, budget.tokens)
+          clearTimeout(timer)
+          await this.#settleFromStop(node, stop)
+        } finally {
+          clearTimeout(timer)
+        }
+      } finally {
+        this.#aborts.delete(node.id)
+      }
+    } catch (error) {
+      await this.#fail(node.id, codeOf(error), messageOf(error))
+    } finally {
+      lease?.()
+      this.#inflight.delete(node.id)
+      this.#notify()
+    }
+  }
+
+  async #event(
+    id: NodeId,
+    event: RunEvent,
+    stop: string,
+    abort: AbortController,
+    tokenCap: number,
+  ): Promise<string> {
+    switch (event.kind) {
+      case 'usage': {
+        const total = this.#usage.get(id) ?? { inputTokens: 0, outputTokens: 0, wallMs: 0 }
+        const next = {
+          inputTokens: total.inputTokens + event.usage.inputTokens,
+          outputTokens: total.outputTokens + event.usage.outputTokens,
+          wallMs: total.wallMs + event.usage.wallMs,
+        }
+        this.#usage.set(id, next)
+        if (next.inputTokens + next.outputTokens > tokenCap) {
+          this.#budgetHit.add(id)
+          abort.abort()
+        }
+        return stop
+      }
+      case 'done':
+        return event.stopReason
+      case 'needs-approval':
+        this.#move(id, 'awaiting-approval')
+        await this.options.runtime.board({
+          kind: 'node-awaiting',
+          node: id,
+          summary: event.summary,
+        })
+        return stop
+      case 'tool-call':
+        await this.#appendLog(id, `→ ${event.tool} ${JSON.stringify(event.input).slice(0, 160)}`)
+        return stop
+      case 'text':
+        await this.#appendLog(id, event.delta)
+        return stop
+      default:
+        return stop
+    }
+  }
+
+  async #settleFromStop(node: Node, stop: string): Promise<void> {
+    const id = node.id
+    if (this.#budgetHit.has(id))
+      return this.#fail(id, 'budget-exceeded', '触到节点预算', 'budget-exceeded')
+    if (stop === 'cancelled') return this.#fail(id, 'cancelled', '会话被取消', 'cancelled')
+
+    if (node.gate?.kind === 'assert') {
+      try {
+        await run(node.gate.command, {
+          cwd: `${nodeDir(this.options.dataRoot, this.options.runId, id)}/work`,
+          timeout: node.gate.timeoutMs ?? 60_000,
+          windowsHide: true,
+        })
+      } catch (error) {
+        return this.#fail(id, 'assert-failed', messageOf(error))
+      }
+    }
+
+    const committed = await commitOutputs({
+      dataRoot: this.options.dataRoot,
+      runId: this.options.runId,
+      node,
+    })
+    await this.options.runtime.succeed(id, await this.#summary(id), committed.outputs)
+    this.#move(id, 'succeeded')
+  }
+
+  async #fail(
+    id: NodeId,
+    code: string,
+    message: string,
+    state: 'failed' | 'cancelled' | 'budget-exceeded' = 'failed',
+  ): Promise<void> {
+    const current = this.#states.get(id)
+    if (current === undefined) return
+    if (
+      current === 'failed' ||
+      current === 'succeeded' ||
+      current === 'skipped' ||
+      current === 'cancelled' ||
+      current === 'blocked' ||
+      current === 'budget-exceeded'
+    ) {
+      return
+    }
+    this.#move(id, state)
+    await this.options.runtime.fail(id, { state, code, message })
+    this.#blockDependents(id)
+  }
+
+  #blockDependents(failed: NodeId): void {
+    const queue = [failed]
+    while (queue.length > 0) {
+      const current = queue.shift()
+      if (current === undefined) continue
+      for (const [id, node] of this.#nodes) {
+        if (node.needs?.includes(current) === true && this.#states.get(id) === 'pending') {
+          this.#move(id, 'blocked')
+          queue.push(id)
+        }
+      }
+    }
+  }
+
+  /** 先物化再上锁，顺序不能反 —— ACL 一上，inbox 连宿主都写不进。 */
+  async #lock(node: Node): Promise<void> {
+    const dir = nodeDir(this.options.dataRoot, this.options.runId, node.id)
+    await writable(`${dir}/out`)
+    await writable(`${dir}/work`)
+    await readOnly(`${dir}/inbox`)
+  }
+
+  async #summary(id: NodeId): Promise<string> {
+    const file = `${nodeDir(this.options.dataRoot, this.options.runId, id)}/out/summary.md`
+    const bytes = await readFile(file).catch(() => null)
+    if (bytes === null) {
+      assertSummary(id, null)
+      return ''
+    }
+    assertSummary(id, bytes.byteLength)
+    const text =
+      bytes[0] === 0xff && bytes[1] === 0xfe
+        ? bytes.subarray(2).toString('utf16le')
+        : bytes.toString('utf8')
+    return text.replace(/^\uFEFF/, '').slice(0, 8 * 1024)
+  }
+
+  async #appendLog(id: NodeId, line: string): Promise<void> {
+    const lines = this.#logs.get(id) ?? []
+    lines.push(line)
+    this.#logs.set(id, lines)
+    if (lines.length > 2000) lines.splice(0, lines.length - 2000)
+    const file = `${nodeDir(this.options.dataRoot, this.options.runId, id)}/acp.log`
+    await mkdir(dirname(file), { recursive: true }).catch(() => {})
+    await appendFile(file, `${line}\n`, 'utf8').catch(() => {})
+  }
+
+  #depth(id: NodeId): number {
+    const node = this.#nodes.get(id)
+    return node?.parent === undefined ? 0 : this.#depth(node.parent) + 1
+  }
+
+  #move(id: NodeId, to: NodeState): void {
+    const from = this.#states.get(id) ?? 'pending'
+    if (from === to) return
+    if (!canTransitionNode(from, to)) throw new NodeTransitionError(id, from, to)
+    this.#states.set(id, to)
+  }
+
+  #notify(): void {
+    this.#version += 1
+    const wake = this.#idleWait
+    this.#idleWait = null
+    wake?.()
+  }
+}
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+const codeOf = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : 'scheduler-error'
+}

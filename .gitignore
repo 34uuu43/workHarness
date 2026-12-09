@@ -7,9 +7,9 @@ build/
 .env
 .env.*
 !.env.example
-runs/
-data/
-worktrees/
+/runs/
+/data/
+/worktrees/
 .DS_Store
 Thumbs.db
 *.log
