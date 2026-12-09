@@ -11,7 +11,7 @@
 5. ~~job object 句柄：原生绑定、`spawn` 即建 job、`killTree()` 一律 `TerminateJobObject`~~（已完成；无绑定降级 `taskkill /T`）
 6. ~~executor-acp：`session/new`、`set_mode` 权限档、`request_permission` 策略回调、`session/cancel`、`session/load`、usage 记账、`wh_spawn` 的 MCP 桥~~（已完成；假 ACP 单测，真模型跑通留到 10）
 7. ~~目录 ACL 写保护：`inbox` 只读、`out`/`work` 可写、`cas` 只读；例外清单~~（已完成；例外还要在执行器落地时接上）
-8. 调度器 + 状态机：ready、失败传播、attempt、闸门暂停/恢复
+8. ~~调度器 + 状态机：ready、失败传播、attempt、闸门暂停/恢复~~（已完成；`runs/src/schedule.ts`，单循环推进，无 attempt）
 9. board CLI：`run` / `board` / `trace --show pack` / `resume`
 10. 参考图跑通
 

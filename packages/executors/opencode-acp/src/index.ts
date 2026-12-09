@@ -134,6 +134,7 @@ export class AcpExecutor extends BaseExecutor {
       }
 
       ctx.log(`[acp] 会话 ${session.sessionId}（${tier}，${model}）`)
+      if (ctx.signal.aborted) session.cancel()
       const brief = await briefOf(req).catch(() => '（brief.md 读不到）')
 
       void session.prompt(`${brief}\n\n${PROMPT}`).catch((error: unknown) => {

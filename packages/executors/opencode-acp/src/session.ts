@@ -56,6 +56,8 @@ export class AcpSession {
   readonly #queue: RunEvent[] = []
   readonly #waiters: ((event: RunEvent | null) => void)[] = []
   #ended = false
+  /** 还没发 prompt 就被取消：直接以 cancelled 收尾，别等服务器。 */
+  #cancelRequested = false
 
   constructor(readonly options: SessionOptions) {}
 
@@ -119,6 +121,10 @@ export class AcpSession {
   /** 投一轮提示；结果事件由 `events()` 收。 */
   async prompt(text: string): Promise<void> {
     const rpc = this.#require()
+    if (this.#cancelRequested) {
+      this.#finish({ stopReason: 'cancelled' })
+      return
+    }
     const result = (await rpc.request('session/prompt', {
       sessionId: this.#sessionId,
       prompt: [{ type: 'text', text }],
@@ -128,6 +134,7 @@ export class AcpSession {
 
   /** 只发通知，不带 id（带 id 报 -32601）。 */
   cancel(): void {
+    this.#cancelRequested = true
     this.#rpc?.notify('session/cancel', { sessionId: this.#sessionId })
   }
 

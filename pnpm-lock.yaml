@@ -250,6 +250,9 @@ importers:
       '@wh/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@wh/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
 
   packages/sandbox:
     dependencies:

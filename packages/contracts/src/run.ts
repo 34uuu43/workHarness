@@ -45,10 +45,10 @@ export type NodeState =
   | 'budget-exceeded'
 
 export const NODE_TRANSITIONS: Readonly<Record<NodeState, readonly NodeState[]>> = Object.freeze({
-  pending: ['ready', 'skipped', 'blocked'],
+  pending: ['ready', 'awaiting-approval', 'skipped', 'blocked'],
   ready: ['running', 'cancelled', 'blocked'],
   running: ['awaiting-approval', 'succeeded', 'failed', 'cancelled', 'budget-exceeded'],
-  'awaiting-approval': ['running', 'failed', 'cancelled'],
+  'awaiting-approval': ['running', 'ready', 'failed', 'cancelled'],
   succeeded: [],
   failed: ['ready'],
   skipped: [],

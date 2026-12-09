@@ -149,6 +149,18 @@ nodes:
 
 细则见 ADR-0006。lint 对动态图的保护力下降，这是明码标价的代价。
 
+### 2.6 调度器
+
+`runs/src/schedule.ts`。**一个 run 只有一个推进循环**，不递归重入：能跑的一次全放出去，然后等状态变化（`#notify`）再算下一轮；没有活着的节点就收尾。
+
+- 放行只看 `needs` 全 `succeeded`；`spawnedBy` 不是依赖。
+- 会话配额在**放行时**同步记账：池满就让 agent 留在 `pending`，不先占坑再排队，避免"发了又被挡"。
+- 带 `human` 闸门的节点先落 `awaiting-approval` 并写 board，`approve()` 只把这一状态推回 `ready`。
+- `cancel()` 一次到底：`pending`→`blocked`、`ready`/`awaiting-approval`→`cancelled`、`running` 收 abort，run 记 `cancelled`。
+- 被取消可分为两种落点：执行前（含物化、上锁期间）判 `cancelled` 不启动；执行中由执行器以 `cancelled` 收尾。
+- 预算撞墙（token 或 `wallMs`）记 `budget-exceeded`，与普通失败区分。
+- 每个节点 `finally` 里 `resetTree` 把 ACL 拆掉，否则临时目录删不干净。
+
 ## 3. 仓库结构
 
 ```

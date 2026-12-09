@@ -22,15 +22,15 @@
 - [x] `summary.md` 存在性与字节上限校验，缺了即节点失败；未声明产物只报告不失败
 - [x] CAS：内容寻址、临时文件+原子改名、读取重算哈希、损坏报 `artifact-corrupt`
 - [x] board 只追加 + 按层 `inputs.jsonl` 索引（同层同字节一条记录）
-- [ ] 契约：`isNodeId`（允许 `a/b-1`）、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`（ADR-0006）
-- [ ] 运行期扩节点：`wh_spawn` 工具、id 规则、节点 500/子 8/深度 4 + 会话 200/并发 4 五道闸、await 与并行、失败作为返回值、spawn 日志与回放对账
-- [ ] `inbox` 只读（ACL DENY 写，ADR-0007）；`out`/`work` 可写；`cas` 只读
-- [ ] 每节点 job object 围栏：内存/CPU/进程数上限，结束一律 `TerminateJobObject`
-- [ ] 隔离 I1：`external_directory: ask` + 路径允许清单回调，节点目录不在 git 仓库内
-- [ ] 权限档位：按 depth 切 `mode`（depth ≥2 关 `webfetch`、收 `bash`）
-- [ ] 深度降权（depth ≥2 关网、禁 push、收 bash）与深度上限 4 的运行时执行
-- [ ] node 状态机运行时 + `harness board` 按 spawner 聚合的最小视图
-- [ ] 闸门前可中断、闸门后可恢复
+- [x] 契约：`isNodeId`（允许 `a/b-1`）、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`（ADR-0006）
+- [x] 运行期扩节点：`wh_spawn` 工具、id 规则、节点 500/子 8/深度 4 + 会话 200/并发 4 五道闸、await 与并行、失败作为返回值、spawn 日志与回放对账
+- [x] `inbox` 只读（ACL DENY 写，ADR-0007）；`out`/`work` 可写；`cas` 只读
+- [x] 每节点 job object 围栏：内存/CPU/进程数上限，结束一律 `TerminateJobObject`
+- [x] 隔离 I1：`external_directory: ask` + 路径允许清单回调，节点目录不在 git 仓库内
+- [x] 权限档位：按 depth 切 `mode`（depth ≥2 关 `webfetch`、收 `bash`）
+- [ ] 深度降权（depth ≥2 关网、禁 push、收 bash）与深度上限 4 的运行时执行（档位已切，含网开关待真模型验证）
+- [x] node 状态机运行时 + `harness board` 按 spawner 聚合的最小视图（状态机已通；board 视图待 9）
+- [x] 闸门前可中断、闸门后可恢复（`approve()`；跨 run 恢复走 9）
 - [ ] `harness run <graph>` / `harness resume <runId>` / `harness trace <runId> <node> --show pack` 可用
 - **验收**：参考图连跑 3 次；`web` 的 `out/` 只有自己声明的产物、`inbox` 写不进去；父节点 spawn 出的 `web/verify-a-1` 能在 board 里按 spawner 归组；把会话配额调到 2 后 spawn 第 3 个 agent 返回 `session-limit-reached` 而不是崩；把 `MAX_NODES` 调到 3 后 spawn 返回 `node-limit-reached`；任一 spawn 入参被改后回放报 `replay-diverged`；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复。**已知洞**：bash 仍能读兄弟目录、能出网（`spikes/0001`）。
 
