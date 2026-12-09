@@ -6,6 +6,7 @@ import {
   assertSummary,
   canTransitionNode,
   MAX_CONCURRENT_SESSIONS,
+  SUMMARY_MAX_BYTES,
   type Executor,
   type GraphDef,
   type Node,
@@ -25,6 +26,19 @@ import { materialize } from './materialize.ts'
 import type { SpawnNode } from './spawn.ts'
 
 const run = promisify(exec)
+
+/**
+ * 宿主节点没有模型可蒸馏，只能按节点声明的上限截断，截在 UTF-8 边界上。
+ * 末尾留一行说明，别让截断变静默。
+ */
+function clampSummary(text: string, limit: number): string {
+  if (Buffer.byteLength(text, 'utf8') <= limit) return text
+  const marker = `\n\n…（超 ${limit} 字节，已截断）\n`
+  const room = Math.max(0, limit - Buffer.byteLength(marker, 'utf8'))
+  let head = Buffer.from(text, 'utf8').subarray(0, room).toString('utf8')
+  if (head.endsWith('\uFFFD')) head = head.slice(0, -1)
+  return `${head}${marker}`
+}
 
 export class NodeTransitionError extends Error {
   readonly code = 'illegal-transition'
@@ -457,7 +471,10 @@ export class Scheduler {
     }
     const head =
       node.kind === 'join' ? `# 汇总：${files.length} 份输入` : `# ${node.tool ?? 'tool'} 产出`
-    await writeFile(join(out, 'summary.md'), `${head}\n\n${sections.join('\n')}`, 'utf8')
+    const limit =
+      node.outputs.find((output) => output.path === 'summary.md')?.maxBytes ?? SUMMARY_MAX_BYTES
+    const body = clampSummary(`${head}\n\n${sections.join('\n')}`, limit)
+    await writeFile(join(out, 'summary.md'), body, 'utf8')
 
     const assertError = await this.#assertGate(node)
     if (assertError !== null) return this.#fail(id, 'assert-failed', assertError)

@@ -415,4 +415,39 @@ describe('宿主内节点', () => {
     expect(publish).toContain('publish.report')
     expect(publish).toContain('# 汇总：1 份输入')
   })
+
+  it('上游摘要超过声明上限时按字节截断，留一行说明', async () => {
+    const fat: Executor = {
+      kind: 'stub',
+      capabilities: () => [],
+      async cancel() {},
+      async *run(req: RunRequest, _ctx: RunCtx): AsyncIterable<RunEvent> {
+        await mkdir(join(req.paths.out), { recursive: true })
+        await writeFile(join(req.paths.out, 'summary.md'), `${'长'.repeat(400)}\n`, 'utf8')
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const h = await harness(
+      graph([
+        node('root', { outputs: [{ path: 'summary.md', mediaType: 'text/markdown' }] }),
+        node('digest', {
+          kind: 'join',
+          needs: [nodeId('root')],
+          inputs: [{ from: { kind: 'node', node: nodeId('root'), path: 'summary.md' } }],
+          outputs: [{ path: 'summary.md', mediaType: 'text/markdown', maxBytes: 512 }],
+        }),
+      ]),
+      fat,
+    )
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('digest'))).toBe('succeeded')
+    const body = await readFile(
+      join(h.dataRoot, 'runs', rid, 'nodes', 'digest', 'out', 'summary.md'),
+      'utf8',
+    )
+    expect(Buffer.byteLength(body, 'utf8')).toBeLessThanOrEqual(512)
+    expect(body).toContain('已截断')
+    expect(body).not.toContain('\uFFFD')
+  })
 })
