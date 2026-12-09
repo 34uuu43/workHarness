@@ -8,13 +8,13 @@
 
 ## 先读这五份文档
 
-| 文档 | 作用 |
-| --- | --- |
-| [docs/adr/0001-kernel-choice.md](docs/adr/0001-kernel-choice.md) | 内核选型：为什么用 Cordis 内核 + opencode 执行器，而不是 fork 任一方 |
-| [docs/adr/0002-distribution-and-platform.md](docs/adr/0002-distribution-and-platform.md) | 分发形态（目录式应用 + 平台安装器）与平台能力矩阵 |
-| [docs/adr/0003-scope-graph.md](docs/adr/0003-scope-graph.md) | 执行模型：节点即独立会话、文件夹即作用域 |
-| [docs/architecture.md](docs/architecture.md) | 分层、作用域语义、仓库结构、不变量、契约边界 |
-| [docs/roadmap.md](docs/roadmap.md) | M0–M6 里程碑、验收标准、风险登记 |
+| 文档                                                                                     | 作用                                                                 |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [docs/adr/0001-kernel-choice.md](docs/adr/0001-kernel-choice.md)                         | 内核选型：为什么用 Cordis 内核 + opencode 执行器，而不是 fork 任一方 |
+| [docs/adr/0002-distribution-and-platform.md](docs/adr/0002-distribution-and-platform.md) | 分发形态（目录式应用 + 平台安装器）与平台能力矩阵                    |
+| [docs/adr/0003-scope-graph.md](docs/adr/0003-scope-graph.md)                             | 执行模型：节点即独立会话、文件夹即作用域                             |
+| [docs/architecture.md](docs/architecture.md)                                             | 分层、作用域语义、仓库结构、不变量、契约边界                         |
+| [docs/roadmap.md](docs/roadmap.md)                                                       | M0–M6 里程碑、验收标准、风险登记                                     |
 
 ## 核心主张
 

@@ -3,26 +3,29 @@
 原则：**每个里程碑都必须能从零跑一次验收**，不验收不进入下一阶段。M1 之前不许写第二张图。
 
 ## M0 骨架与契约（当前）
-- [ ] GitHub 私有仓库 + 分支保护（main 仅 PR 合入）
-- [ ] 平台能力表模块（`platform/matrix`）+ 启动自检
-- [ ] pnpm workspace、tsconfig、eslint/prettier、vitest
-- [ ] CI：typecheck / lint / 单测 / 锁定依赖版本校验
-- [ ] `packages/contracts` 全部接口定稿（Executor / RunEvent / NodeState / Artifact / Gate / Trigger / GraphDef / ScopeRef / Skill）
-- [ ] kernel 能起一个空 Cordis 树并优雅退出；profile 装配可测
+
+- [x] GitHub 私有仓库（分支保护待 gh 登录后配置）
+- [x] 平台能力表模块（`platform/matrix`）+ 启动自检
+- [x] pnpm workspace、tsconfig、eslint/prettier、vitest
+- [x] CI：typecheck / lint / 单测 / 锁定依赖版本校验
+- [x] `packages/contracts` 全部接口定稿（Executor / RunEvent / NodeState / Artifact / Gate / Trigger / GraphDef / ScopeRef / ConcurrencyPolicy / Skill）
+- [x] kernel 能起一个空 Cordis 树并优雅退出；profile 装配可测
 - **验收**：CI 全绿；`pnpm harness doctor` 输出内核版本、可用执行器、锁定的 dsh 包清单；ADR-0001/0003 获批。
 
 ## M1 作用域竖切（不绑定业务）
+
 - [ ] 参考图 `graphs/_reference/`：`web` + `docs`（同层共享作用域并行）→ `digest`（scope: new + human 闸门）→ `publish`
 - [ ] `harness graph new <id>` 脚手架 + `harness graph lint`（含作用域与合并预演，不执行）
-- [ ] 作用域解析、staging 分配、`in/` 只读视图、成功后合并、同名冲突即失败
-- [ ] 作用域冻结与越界写拦截
+- [ ] 作用域解析、staging 分配、`in/self` 与 `in/parent` 只读视图、成功后按 `<scope>/<nodeId>/` 合并
+- [ ] 作用域冻结与越界写拦截；硬上限 50 节点，超限拒跑并说明
 - [ ] `opencode-acp` 执行器：每节点新会话、cwd=staging、流式、取消、失败映射
 - [ ] node 状态机 + board（只追加）+ CAS 产物
-- [ ] 闸门前可中断、闸门后可恢复；`harness board` 最小视图
+- [ ] 闸门前可中断、闸门后可恢复；`harness board` 按作用域聚合的最小视图
 - [ ] `harness run <graph>` / `harness resume <runId>` 全链路可用
-- **验收**：参考图连跑 3 次，同层两节点确实共享同一目录且并发写冲突被正确拦下；`digest` 看得到上层文件、看不到未声明的兄弟目录；闸门中断后可恢复；board 一眼看出卡在哪；该 run 可原样回放。
+- **验收**：参考图连跑 3 次，同层两节点共享同一目录且产物各自落在 `<nodeId>/` 下互不覆盖；`digest` 看得到父作用域、看不到隔代与未声明兄弟；闸门中断后可恢复；board 一眼看出卡在哪；该 run 可原样回放。
 
 ## M1.5 分发与平台（可与 M1 并行）
+
 - [ ] `app/` + `data/` 目录布局与启动器（ADR-0002）
 - [ ] 平台能力表与不支持即报错
 - [ ] win-x64 NSIS 安装器；linux-x64/arm64 `tar.gz` + `harness` 启动脚本
@@ -30,6 +33,7 @@
 - **验收**：三平台各装一次能跑参考图；arm64 上 `dsh-native` 关闭且给出明确提示；升级后 `data/` 完好。
 
 ## M2 可升级性（本项目的灵魂）
+
 - [ ] DSL schema v1 + 校验 + 编译
 - [ ] 版本解析、`extends`、迁移文件校验
 - [ ] 回放回归器：fixtures → 新版本重跑 → 产物契约比对 → 报告
@@ -37,6 +41,7 @@
 - **验收**：把 M1 图从 v1 升到 v2（改一个 prompt 与产物字段），回放回归全绿；故意破坏 schema 时 CI 拦住。
 
 ## M3 自动化（无人值守）
+
 - [ ] triggers：cron / at / watch / webhook / 内部事件
 - [ ] 持久队列：去重、并发上限、退避重试、死信
 - [ ] 预算强制 kill；泄漏检测（孤儿 staging / 进程）
@@ -44,6 +49,7 @@
 - **验收**：挂 7 天按计划触发，无孤儿进程、无 staging 泄漏；断网与断电重启后队列自恢复。
 
 ## M4 插件与 skill
+
 - [ ] 插件 manifest + 校验 + 独立 ctx 装载 + 熔断
 - [ ] skill 注册/安装/校验/按节点注入；`SKILL.md` 兼容（dsh 与 opencode 双向可用）
 - [ ] 热加载（cordis-hmr）与卸载撤销验证
@@ -51,12 +57,14 @@
 - **验收**：装 3 个社区 dsh 插件 + 2 个自写 skill，功能可用；卸载后无残留服务与定时器。
 
 ## M5 多执行器与路由
+
 - [ ] `dsh-native` 执行器（进程内）
 - [ ] codex / claude 适配器（可选）
 - [ ] `routing.yaml` 能力匹配与失败策略
 - **验收**：同一图两个执行器都能跑；路由按能力正确选择；不满足能力时诚实报错。
 
 ## M6 运营
+
 - [ ] trace / 指标 / 成本报表
 - [ ] 灰度发布图版本、A-B 对照
 - [ ] runbook、事故复盘模板、备份恢复演练
@@ -64,17 +72,18 @@
 
 ## 风险登记
 
-| 风险 | 概率 | 影响 | 缓解 |
-| --- | --- | --- | --- |
-| dsh rc 破坏性变更 | 高 | 中 | 精确锁版本；适配层吸震；契约测试 + 回放回归；ADR-0001 §3 边界规则 |
-| opencode ACP 协议变动 | 中 | 高 | 双通道（ACP + CLI）；协议版本探测；CI 跑真实 ACP |
-| 同层并发写冲突频繁 | 中 | 中 | 产物路径按节点前缀；冲突即失败交人工裁决；必要时同层串行 |
-| 自研状态机失控 | 中 | 高 | 契约先行、单测覆盖状态转移、>3k 行触发复核 |
-| 节点爆炸导致 token 成本失控 | 高 | 中 | 节点级预算硬顶 + 全局日预算 + 成本报表 |
-| 插件供应链投毒 | 中 | 高 | 锁定 + 校验和 + 白名单 + 最小权限 |
-| arm64 原生件缺预编译 | 中 | 低 | arm64 默认只跑 opencode 执行器；`dsh-native` 在该平台关 |
-| 图蔓延（一任务一图） | 高 | 中 | 先复用后新建；`extends` 优先；每季度裁剪 |
-| Windows 沙箱弱 | 确定 | 中 | 先围栏 + staging；M3 前评估 WSL2 |
+| 风险                           | 概率 | 影响 | 缓解                                                              |
+| ------------------------------ | ---- | ---- | ----------------------------------------------------------------- |
+| dsh rc 破坏性变更              | 高   | 中   | 精确锁版本；适配层吸震；契约测试 + 回放回归；ADR-0001 §3 边界规则 |
+| opencode ACP 协议变动          | 中   | 高   | 双通道（ACP + CLI）；协议版本探测；CI 跑真实 ACP                  |
+| 同层并发写冲突                 | 低   | 低   | 产物落 `<nodeId>/` 命名空间；仅重跑同一节点时按失败处理           |
+| 大图（>50 节点）压垮调度与观测 | 高   | 高   | 硬上限拒跑；并发上限；board 按作用域聚合；staging 回收            |
+| 自研状态机失控                 | 中   | 高   | 契约先行、单测覆盖状态转移、>3k 行触发复核                        |
+| 节点爆炸导致 token 成本失控    | 高   | 中   | 节点级预算硬顶 + 全局日预算 + 成本报表                            |
+| 插件供应链投毒                 | 中   | 高   | 锁定 + 校验和 + 白名单 + 最小权限                                 |
+| arm64 原生件缺预编译           | 中   | 低   | arm64 默认只跑 opencode 执行器；`dsh-native` 在该平台关           |
+| 图蔓延（一任务一图）           | 高   | 中   | 先复用后新建；`extends` 优先；每季度裁剪                          |
+| Windows 沙箱弱                 | 确定 | 中   | 先围栏 + staging；M3 前评估 WSL2                                  |
 
 ## 待定
 

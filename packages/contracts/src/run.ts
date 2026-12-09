@@ -1,46 +1,74 @@
 import type { Budget, StopReason, Usage } from './executor.ts'
-import type { FlowId, RunId, StageId } from './ids.ts'
+import type { GraphId, NodeId, RunId, ScopeId } from './ids.ts'
 
 export interface Artifact {
   readonly sha256: string
   readonly bytes: number
   readonly mediaType: string
+  /** 相对作用域根：`<nodeId>/<path>`。 */
   readonly path: string
-  readonly stageId: StageId
+  readonly nodeId: NodeId
 }
 
 /**
- * 运行状态是台账的投影。转移表集中在 RUN_TRANSITIONS，任何一层都不得自造状态。
+ * 运行级状态是 board 的投影。转移表集中在 RUN_TRANSITIONS。
  *
- *   queued → running → (awaiting-approval) → running → succeeded | failed | cancelled | budget-exceeded
+ *   queued → running → succeeded | failed | cancelled | budget-exceeded
+ *   failed / cancelled / budget-exceeded → queued（重跑）
  */
 export type RunState =
-  | 'queued'
-  | 'running'
-  | 'awaiting-approval'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled'
-  | 'budget-exceeded'
+  'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'budget-exceeded'
 
 export const RUN_TRANSITIONS: Readonly<Record<RunState, readonly RunState[]>> = Object.freeze({
   queued: ['running', 'cancelled'],
-  running: ['awaiting-approval', 'succeeded', 'failed', 'cancelled', 'budget-exceeded'],
-  'awaiting-approval': ['running', 'cancelled', 'failed'],
+  running: ['succeeded', 'failed', 'cancelled', 'budget-exceeded'],
   succeeded: [],
   failed: ['queued'],
   cancelled: ['queued'],
   'budget-exceeded': ['queued'],
 })
 
+/**
+ * 节点级状态。`blocked` = 依赖失败或作用域被冻结导致不可执行。
+ * 可重跑的状态只有 failed，且重跑同一节点会与既有 `<nodeId>/` 冲突 → 人工裁决。
+ */
+export type NodeState =
+  | 'pending'
+  | 'ready'
+  | 'running'
+  | 'awaiting-approval'
+  | 'succeeded'
+  | 'failed'
+  | 'skipped'
+  | 'blocked'
+  | 'cancelled'
+  | 'budget-exceeded'
+
+export const NODE_TRANSITIONS: Readonly<Record<NodeState, readonly NodeState[]>> = Object.freeze({
+  pending: ['ready', 'skipped', 'blocked'],
+  ready: ['running', 'cancelled', 'blocked'],
+  running: ['awaiting-approval', 'succeeded', 'failed', 'cancelled', 'budget-exceeded'],
+  'awaiting-approval': ['running', 'failed', 'cancelled'],
+  succeeded: [],
+  failed: ['ready'],
+  skipped: [],
+  blocked: ['ready'],
+  cancelled: [],
+  'budget-exceeded': [],
+})
+
 export function canTransition(from: RunState, to: RunState): boolean {
   return RUN_TRANSITIONS[from].includes(to)
 }
 
+export function canTransitionNode(from: NodeState, to: NodeState): boolean {
+  return NODE_TRANSITIONS[from].includes(to)
+}
+
 export class IllegalTransitionError extends Error {
   constructor(
-    readonly from: RunState,
-    readonly to: RunState,
+    readonly from: string,
+    readonly to: string,
   ) {
     super(`非法状态转移：${from} → ${to}`)
     this.name = 'IllegalTransitionError'
@@ -51,19 +79,25 @@ export function assertTransition(from: RunState, to: RunState): void {
   if (!canTransition(from, to)) throw new IllegalTransitionError(from, to)
 }
 
-export interface StageRecord {
-  readonly stageId: StageId
+export function assertTransitionNode(from: NodeState, to: NodeState): void {
+  if (!canTransitionNode(from, to)) throw new IllegalTransitionError(from, to)
+}
+
+export interface NodeRecord {
+  readonly nodeId: NodeId
+  readonly scope: ScopeId
+  readonly state: NodeState
   readonly attempts: number
-  readonly startedAt: number
+  readonly startedAt?: number
   readonly endedAt?: number
   readonly stopReason?: StopReason
   readonly usage?: Usage
 }
 
-/** 一条 run 的不可变快照（台账追加后重算）。 */
+/** 一条 run 的不可变快照（board 追加后重算）。 */
 export interface RunRecord {
   readonly runId: RunId
-  readonly workflow: { readonly id: FlowId; readonly version: number }
+  readonly graph: { readonly id: GraphId; readonly version: number }
   readonly state: RunState
   readonly trigger: string
   readonly createdAt: number
@@ -73,11 +107,26 @@ export interface RunRecord {
   readonly skillSetSha: string
   readonly budget: Budget
   readonly spent: Required<Budget>
-  readonly stages: readonly StageRecord[]
+  readonly nodes: readonly NodeRecord[]
   readonly artifacts: readonly Artifact[]
   readonly error?: { readonly code: string; readonly message: string }
 }
 
 export function isTerminalState(state: RunState): boolean {
-  return state === 'succeeded' || state === 'failed' || state === 'cancelled' || state === 'budget-exceeded'
+  return (
+    state === 'succeeded' ||
+    state === 'failed' ||
+    state === 'cancelled' ||
+    state === 'budget-exceeded'
+  )
+}
+
+export function isTerminalNodeState(state: NodeState): boolean {
+  return (
+    state === 'succeeded' ||
+    state === 'failed' ||
+    state === 'skipped' ||
+    state === 'cancelled' ||
+    state === 'budget-exceeded'
+  )
 }

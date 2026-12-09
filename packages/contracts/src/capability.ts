@@ -3,14 +3,7 @@
  * 匹配不到就诚实失败（不静默降级到能力更弱的执行器）。
  */
 export type Capability =
-  | 'stream'
-  | 'tools'
-  | 'skills'
-  | 'resume'
-  | 'cancel'
-  | 'sandbox'
-  | 'network'
-  | 'vision'
+  'stream' | 'tools' | 'skills' | 'resume' | 'cancel' | 'sandbox' | 'network' | 'vision'
 
 export const ALL_CAPABILITIES: readonly Capability[] = [
   'stream',

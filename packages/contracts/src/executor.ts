@@ -1,5 +1,5 @@
 import type { Capability } from './capability.ts'
-import type { FlowId, RunId, SkillName, StageId } from './ids.ts'
+import type { GraphId, NodeId, RunId, ScopeId, SkillName } from './ids.ts'
 import type { CodedError } from './result.ts'
 
 /** 硬预算。触顶即 kill，不询问。 */
@@ -15,17 +15,29 @@ export interface SkillRef {
   readonly sha256: string
 }
 
-export interface WorkflowRef {
-  readonly id: FlowId
+export interface GraphRef {
+  readonly id: GraphId
   readonly version: number
+}
+
+/** 执行器拿到的只读视图，由 runs 层预先挂好 junction/软链。 */
+export interface NodeMounts {
+  /** 自身作用域当前内容 → `in/self`。 */
+  readonly self?: string
+  /** 直接父作用域 → `in/parent`（仅 scope:new 时存在）。 */
+  readonly parent?: string
+  /** 点名的兄弟节点产物 → `in/<nodeId>`。 */
+  readonly nodes?: Readonly<Record<string, string>>
 }
 
 export interface RunRequest {
   readonly runId: RunId
-  readonly stageId: StageId
-  readonly workflow: WorkflowRef
-  /** 该 stage 的独立 worktree 根目录。 */
+  readonly nodeId: NodeId
+  readonly graph: GraphRef
+  /** 节点暂存区，也是唯一可写目录。 */
   readonly cwd: string
+  readonly writeScope: ScopeId
+  readonly mounts: NodeMounts
   readonly prompt: string
   readonly model?: string
   readonly skills: readonly SkillRef[]
@@ -35,7 +47,8 @@ export interface RunRequest {
   readonly resumeToken?: string
 }
 
-export type StopReason = 'completed' | 'cancelled' | 'budget-exceeded' | 'failed' | 'awaiting-approval'
+export type StopReason =
+  'completed' | 'cancelled' | 'budget-exceeded' | 'failed' | 'awaiting-approval'
 
 export interface Usage {
   readonly inputTokens: number
@@ -44,7 +57,7 @@ export interface Usage {
 }
 
 export interface ProducedArtifact {
-  /** 相对 cwd 的路径；由 runs 层读盘计算 sha256 并转存 CAS。 */
+  /** 相对 cwd 的路径；由 runs 层计算 sha256 并转存 CAS。 */
   readonly path: string
   readonly mediaType: string
 }
@@ -54,8 +67,18 @@ export interface ProducedArtifact {
  */
 export type RunEvent =
   | { readonly kind: 'text'; readonly delta: string }
-  | { readonly kind: 'tool-call'; readonly callId: string; readonly tool: string; readonly input: unknown }
-  | { readonly kind: 'tool-result'; readonly callId: string; readonly ok: boolean; readonly output: string }
+  | {
+      readonly kind: 'tool-call'
+      readonly callId: string
+      readonly tool: string
+      readonly input: unknown
+    }
+  | {
+      readonly kind: 'tool-result'
+      readonly callId: string
+      readonly ok: boolean
+      readonly output: string
+    }
   | { readonly kind: 'artifact'; readonly artifact: ProducedArtifact }
   | { readonly kind: 'usage'; readonly usage: Usage }
   | { readonly kind: 'needs-approval'; readonly summary: string }
@@ -72,13 +95,13 @@ export function isTerminal(event: RunEvent): boolean {
 
 export interface ExecHandle {
   readonly runId: RunId
-  readonly stageId: StageId
+  readonly nodeId: NodeId
   readonly executor: string
 }
 
 export interface RunCtx {
   readonly signal: AbortSignal
-  /** 执行器进程/会话的日志出口，落到 run 台账的 stream 段。 */
+  /** 执行器进程/会话的日志出口，落到该节点的 board 段。 */
   readonly log: (line: string) => void
 }
 
@@ -86,6 +109,7 @@ export interface Executor {
   /** 稳定标识，同时是锁版本与审计字段。 */
   readonly kind: string
   capabilities(): readonly Capability[]
+  /** 每次调用都是一个新会话，禁止跨节点复用会话。 */
   run(req: RunRequest, ctx: RunCtx): AsyncIterable<RunEvent>
   cancel(handle: ExecHandle): Promise<void>
 }

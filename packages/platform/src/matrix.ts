@@ -74,10 +74,11 @@ const MATRIX: Readonly<Record<PlatformKey, Readonly<Record<Feature, Support>>>> 
 export class UnsupportedPlatformError extends Error {
   readonly code = 'unsupported-platform'
 
-  constructor(readonly platform: string, readonly arch: string) {
-    super(
-      `不支持平台 ${platform}/${arch}。支持：${Object.keys(MATRIX).join('、')}（见 ADR-0002）`,
-    )
+  constructor(
+    readonly platform: string,
+    readonly arch: string,
+  ) {
+    super(`不支持平台 ${platform}/${arch}。支持：${Object.keys(MATRIX).join('、')}（见 ADR-0002）`)
     this.name = 'UnsupportedPlatformError'
   }
 }
@@ -112,7 +113,8 @@ export function featureSupport(info: PlatformInfo, feature: Feature): Support {
 export function assertSupported(info: PlatformInfo, features: readonly Feature[]): void {
   for (const feature of features) {
     const support = featureSupport(info, feature)
-    if (support !== 'yes') throw new UnsupportedFeatureError(feature, info.key as PlatformKey, support)
+    if (support !== 'yes')
+      throw new UnsupportedFeatureError(feature, info.key as PlatformKey, support)
   }
 }
 
