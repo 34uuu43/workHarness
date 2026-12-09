@@ -1,4 +1,4 @@
-import { MAX_INBOX_BYTES, MAX_INBOX_FILES } from '@wh/contracts'
+import { MAX_INBOX_BYTES, MAX_INBOX_FILES, normalizeAlias } from '@wh/contracts'
 import { asArray, asRecord, asString } from '../types.ts'
 import type { Ctx } from '../types.ts'
 
@@ -18,25 +18,40 @@ function estimateOf(ctx: Ctx, path: string | undefined): number {
   return UNKNOWN_BYTES
 }
 
+/** 没写 `as` 时的落点名推导，与运行期 `pack.ts` 同一套规则。 */
+export function derivedAlias(
+  kind: string | undefined,
+  path: string | undefined,
+  from: Record<string, unknown> | undefined,
+): string | undefined {
+  const name = asString(from?.['name'])
+  if (kind === 'graph') return name === undefined ? undefined : `${name}.md`
+  if (kind === 'node')
+    return path === undefined ? undefined : (path.split(/[/\\]/).pop() ?? undefined)
+  return undefined
+}
+
 function inboxOf(ctx: Ctx, index: number, node: Record<string, unknown>): void {
   const inputs = asArray(node['inputs'])
   if (inputs.length === 0) return
 
   let bytes = 0
   const aliases = new Map<string, number>()
-  let missingAliases = 0
+  let derivedAliases = 0
 
   inputs.forEach((raw, inputIndex) => {
     const input = asRecord(raw)
-    const path = asString(asRecord(input?.['from'])?.['path'])
+    const from = asRecord(input?.['from'])
+    const path = asString(from?.['path'])
     bytes += estimateOf(ctx, path)
 
-    // 没写 as 时由源文件名决定，静态期无法完全确认，只统计能确认的冲突。
-    const alias = asString(input?.['as'])
-    if (alias === undefined) {
-      missingAliases += 1
-      return
-    }
+    // 落点名与运行期同一套推导：图入参补 `.md`，节点产物取文件名。
+    // 推导得出来就一起查冲突，查不出来（字段残缺）才留给运行期。
+    const explicit = asString(input?.['as'])
+    if (explicit === undefined) derivedAliases += 1
+    const rawAlias = explicit ?? derivedAlias(asString(from?.['kind']), path, from)
+    if (rawAlias === undefined) return
+    const alias = normalizeAlias(rawAlias)
     const previous = aliases.get(alias)
     if (previous !== undefined) {
       ctx.report(
@@ -52,13 +67,13 @@ function inboxOf(ctx: Ctx, index: number, node: Record<string, unknown>): void {
     }
   })
 
-  if (missingAliases >= 2) {
+  if (derivedAliases >= 2) {
     ctx.report(
       'pack/alias',
       'warn',
       'alias-derived',
       ['nodes', index, 'inputs'],
-      `${missingAliases} 条输入没写 as，落点名由源文件名决定，静态期查不出冲突`,
+      `${derivedAliases} 条输入没写 as，落点名按源文件名推导（同名会判冲突）`,
       '显式写 as',
     )
   }

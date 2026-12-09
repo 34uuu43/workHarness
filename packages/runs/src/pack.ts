@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { assertPackSize } from '@wh/contracts'
+import { assertPackSize, normalizeAlias } from '@wh/contracts'
 import type { ContextPack, Node, NodeId, PackEntry, PackOrigin } from '@wh/contracts'
 import { hashOf, type Blob } from './cas.ts'
 
@@ -87,7 +87,7 @@ export async function planPack(options: {
       continue
     }
 
-    const alias = input.as ?? defaultAlias(input.from)
+    const alias = normalizeAlias(input.as ?? defaultAlias(input.from))
     checkAlias(alias)
     if (aliases.has(alias)) throw new AliasCollisionError(alias)
     aliases.add(alias)

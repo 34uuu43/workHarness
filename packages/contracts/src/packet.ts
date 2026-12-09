@@ -51,6 +51,11 @@ export function assertPackSize(entries: readonly { bytes: number }[]): void {
   }
 }
 
+/** 落点名写 `inbox/…` 时去掉这层前缀，避免落成 `inbox/inbox/…`。 */
+export function normalizeAlias(alias: string): string {
+  return alias.replace(/^\.?[\\/]?inbox[\\/]/i, '')
+}
+
 export class SummaryMissingError extends Error {
   readonly code = 'summary-missing'
   constructor(node: NodeId) {

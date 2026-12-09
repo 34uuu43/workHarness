@@ -1,4 +1,6 @@
+import { normalizeAlias } from '@wh/contracts'
 import { asArray, asRecord, asString } from '../types.ts'
+import { derivedAlias } from './pack.ts'
 import type { Ctx } from '../types.ts'
 
 const MENTION = /inbox\/[A-Za-z0-9._\-/]+/g
@@ -30,8 +32,12 @@ export function text(ctx: Ctx): void {
     const inputs = asArray(node['inputs'])
     const aliases = new Set<string>()
     for (const input of inputs) {
-      const alias = asString(asRecord(input)?.['as'])
-      if (alias !== undefined) aliases.add(`inbox/${alias.replace(/^\.?\//, '')}`)
+      const record = asRecord(input)
+      const from = asRecord(record?.['from'])
+      const alias =
+        asString(record?.['as']) ??
+        derivedAlias(asString(from?.['kind']), asString(from?.['path']), from)
+      if (alias !== undefined) aliases.add(`inbox/${normalizeAlias(alias)}`)
     }
 
     const body = textOf(node)

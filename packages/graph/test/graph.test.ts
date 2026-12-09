@@ -118,6 +118,14 @@ describe('结构与契约规则各自拦得住', () => {
     expect(hit?.path).toBe('nodes[1].inputs')
   })
 
+  it('两条输入推导出同名落点：报 alias-collision 并指到第二条', () => {
+    const { findings, text } = codes('alias-derive.yaml')
+    const hit = findings.find((f) => f.code === 'alias-collision')
+    expect(hit?.path).toBe('nodes[2].inputs[1].as')
+    expect(hit?.line).toBe(lineOf(text, 'node: b, path: summary.md'))
+    expect(findings.find((f) => f.code === 'alias-derived')?.level).toBe('warn')
+  })
+
   it('有父节点却不写进 needs：报 need-parent', () => {
     const { findings, text } = codes('need-parent.yaml')
     const hit = findings.find((f) => f.code === 'need-parent')

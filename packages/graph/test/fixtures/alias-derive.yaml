@@ -1,0 +1,42 @@
+﻿id: alias
+version: 1
+schemaVersion: 1
+title: 推导落点名
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 1000 }
+nodes:
+  - id: a
+    kind: agent
+    executor: opencode-acp
+    contract:
+      objective: 出 A
+      format: markdown
+      boundaries: [无]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+  - id: b
+    kind: agent
+    executor: opencode-acp
+    contract:
+      objective: 出 B
+      format: markdown
+      boundaries: [无]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+  - id: mid
+    kind: join
+    needs: [a, b]
+    contract:
+      objective: 合起来
+      format: markdown
+      boundaries: [只读]
+    inputs:
+      - from: { kind: node, node: a, path: summary.md }
+      - from: { kind: node, node: b, path: summary.md }
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
