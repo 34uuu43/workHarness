@@ -161,7 +161,7 @@ packages/
   sandbox/       # job object 围栏、NTFS 写保护 ACL、spawn 选项；无绑定时降级 taskkill/进程组
   skills/        # SKILL.md 注册、来源校验、依赖解析、按节点注入
   executors/
-    opencode-acp/  # 主执行器：每节点一个新 ACP 会话，cwd=work
+    opencode-acp/  # 主执行器：每节点一个新 ACP 会话，cwd=work，权限档按 depth
     opencode-cli/  # 兜底
     dsh-native/    # 进程内（arm64 默认关）
   board/         # 图与状态视图

@@ -5,6 +5,7 @@
     { "path": "./packages/platform" },
     { "path": "./packages/runs" },
     { "path": "./packages/sandbox" },
+    { "path": "./packages/executors/opencode-acp" },
     { "path": "./packages/kernel" }
   ]
 }

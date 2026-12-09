@@ -1,0 +1,273 @@
+import { existsSync } from 'node:fs'
+import type { RunEvent, Usage } from '@wh/contracts'
+import { Rpc, type Json } from './rpc.ts'
+
+/** `session/update` 里我们认得的形状；其余原样丢给日志。 */
+interface Update {
+  readonly sessionUpdate: string
+  readonly content?: { readonly type?: string; readonly text?: string }
+  readonly toolCallId?: string
+  readonly title?: string
+  readonly kind?: string
+  readonly rawInput?: unknown
+  readonly status?: string
+}
+
+export interface PermissionRequest {
+  readonly sessionId: string
+  readonly tool: string
+  readonly title: string
+  readonly input: unknown
+  readonly options: readonly { readonly optionId: string; readonly kind?: string }[]
+}
+
+/** 返回 `null` = 原样给模型的第一个允许项；由调用策略决定。 */
+export type PermissionPolicy = (request: PermissionRequest) => 'once' | 'always' | 'reject' | null
+
+export interface PromptResult extends Json {
+  readonly stopReason?: string
+  readonly usage?: {
+    readonly inputTokens?: number
+    readonly outputTokens?: number
+    readonly totalTokens?: number
+  }
+}
+
+export interface SessionOptions {
+  readonly command: string
+  readonly args: readonly string[]
+  readonly cwd: string
+  readonly env: NodeJS.ProcessEnv
+  readonly log: (line: string) => void
+  /** 已有会话 id：走 `session/load` 续上，不再 `session/new`。 */
+  readonly resume?: string
+  readonly mcpServers?: readonly Json[]
+  readonly policy: PermissionPolicy
+  readonly onSession: (sessionId: string) => void
+}
+
+/**
+ * 一条 ACP 会话。事件用推队列转成 AsyncIterable —— 生成器不能让 stdout 监听器等。
+ * 断线、取消、prompt settle 都会终结 `events()`，不会悬着。
+ */
+export class AcpSession {
+  #rpc: Rpc | null = null
+  #sessionId = ''
+  readonly #queue: RunEvent[] = []
+  readonly #waiters: ((event: RunEvent | null) => void)[] = []
+  #ended = false
+
+  constructor(readonly options: SessionOptions) {}
+
+  get sessionId(): string {
+    return this.#sessionId
+  }
+
+  get pid(): number {
+    return this.#rpc?.pid ?? -1
+  }
+
+  /** 起进程、握手、建/载会话、设模式。 */
+  async open(mode: string, model: string): Promise<void> {
+    const rpc = new Rpc({
+      command: this.options.command,
+      args: this.options.args,
+      cwd: this.options.cwd,
+      env: this.options.env,
+      log: this.options.log,
+      onNotification: (method, params) => this.#notification(method, params),
+      onRequest: (method, params) => this.#request(method, params),
+    })
+    this.#rpc = rpc
+
+    try {
+      await rpc.request('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
+      })
+
+      const created = (
+        (await this.options.resume) === undefined
+          ? await rpc.request('session/new', {
+              cwd: this.options.cwd,
+              mcpServers: this.options.mcpServers ?? [],
+            })
+          : await rpc.request('session/load', {
+              sessionId: this.options.resume,
+              cwd: this.options.cwd,
+              mcpServers: this.options.mcpServers ?? [],
+            })
+      ) as { sessionId?: string }
+
+      const sessionId = created.sessionId ?? this.options.resume
+      if (sessionId === undefined) throw new Error('会话没有返回 sessionId')
+      this.#sessionId = sessionId
+      this.options.onSession(sessionId)
+
+      await rpc.request('session/set_mode', { sessionId, modeId: mode })
+      await rpc.request('session/set_config_option', {
+        sessionId,
+        configId: 'model',
+        value: model,
+      })
+    } catch (error) {
+      await rpc.close()
+      throw error
+    }
+  }
+
+  /** 投一轮提示；结果事件由 `events()` 收。 */
+  async prompt(text: string): Promise<void> {
+    const rpc = this.#require()
+    const result = (await rpc.request('session/prompt', {
+      sessionId: this.#sessionId,
+      prompt: [{ type: 'text', text }],
+    })) as PromptResult
+    this.#finish(result)
+  }
+
+  /** 只发通知，不带 id（带 id 报 -32601）。 */
+  cancel(): void {
+    this.#rpc?.notify('session/cancel', { sessionId: this.#sessionId })
+  }
+
+  async close(): Promise<void> {
+    this.#end()
+    await this.#rpc?.close()
+  }
+
+  async *events(): AsyncIterable<RunEvent> {
+    while (true) {
+      const event = await this.#shift()
+      if (event === null) return
+      yield event
+      if (event.kind === 'done') return
+    }
+  }
+
+  #require(): Rpc {
+    if (this.#rpc === null) throw new Error('会话还没 open')
+    return this.#rpc
+  }
+
+  #shift(): Promise<RunEvent | null> {
+    const event = this.#queue.shift()
+    if (event !== undefined) return Promise.resolve(event)
+    if (this.#ended) return Promise.resolve(null)
+    return new Promise((resolve) => this.#waiters.push(resolve))
+  }
+
+  #push(event: RunEvent): void {
+    const waiter = this.#waiters.shift()
+    if (waiter !== undefined) waiter(event)
+    else this.#queue.push(event)
+  }
+
+  #end(): void {
+    if (this.#ended) return
+    this.#ended = true
+    for (const waiter of this.#waiters.splice(0)) waiter(null)
+  }
+
+  #finish(result: PromptResult): void {
+    const usage = result.usage
+    if (usage !== undefined) {
+      const counted: Usage = {
+        inputTokens: usage.inputTokens ?? 0,
+        outputTokens: usage.outputTokens ?? 0,
+        wallMs: 0,
+      }
+      this.#push({ kind: 'usage', usage: counted })
+    }
+    const reason = result.stopReason
+    this.#push({
+      kind: 'done',
+      stopReason:
+        reason === 'cancelled'
+          ? 'cancelled'
+          : reason === 'max_tokens' || reason === 'max_turn_requests'
+            ? 'budget-exceeded'
+            : 'completed',
+      ...(result['error'] === undefined
+        ? {}
+        : {
+            error: {
+              code: 'agent-error',
+              message: String((result['error'] as Json)['message'] ?? '模型侧报错'),
+            },
+          }),
+    })
+    this.#end()
+  }
+
+  #notification(method: string, params: Json): void {
+    if (method !== 'session/update') {
+      this.options.log(`[notify] ${method} ${JSON.stringify(params).slice(0, 200)}`)
+      return
+    }
+    const update = params['update'] as Update | undefined
+    if (update === undefined) return
+
+    switch (update.sessionUpdate) {
+      case 'agent_message_chunk': {
+        const text = update.content?.text ?? ''
+        if (text !== '') this.#push({ kind: 'text', delta: text })
+        return
+      }
+      case 'tool_call': {
+        this.#push({
+          kind: 'tool-call',
+          callId: update.toolCallId ?? '',
+          tool: update.kind ?? update.title ?? 'tool',
+          input: update.rawInput ?? null,
+        })
+        return
+      }
+      case 'tool_call_update': {
+        if (update.status === undefined) return
+        this.#push({
+          kind: 'tool-result',
+          callId: update.toolCallId ?? '',
+          ok: update.status === 'completed',
+          output: update.title ?? update.status,
+        })
+        return
+      }
+      default:
+        return
+    }
+  }
+
+  async #request(method: string, params: Json): Promise<unknown> {
+    if (method !== 'session/request_permission') return {}
+    const toolCall = (params['toolCall'] ?? {}) as Json
+    const options = ((params['options'] ?? []) as { optionId?: string; kind?: string }[]).map(
+      (option) => ({
+        optionId: option.optionId ?? '',
+        ...(option.kind === undefined ? {} : { kind: option.kind }),
+      }),
+    )
+    const decision = this.options.policy({
+      sessionId: this.#sessionId,
+      tool: String(toolCall['kind'] ?? toolCall['title'] ?? 'tool'),
+      title: String(toolCall['title'] ?? ''),
+      input: toolCall['rawInput'] ?? null,
+      options,
+    })
+
+    const wanted =
+      decision === null
+        ? (options.find((option) => option.kind === 'allow_once')?.optionId ?? options[0]?.optionId)
+        : (options.find((option) => option.kind === `allow_${decision}`)?.optionId ??
+          options.find((option) => option.optionId === decision)?.optionId ??
+          options.at(-1)?.optionId)
+
+    if (wanted === undefined || decision === 'reject') {
+      return { outcome: { outcome: 'selected', optionId: wanted ?? 'reject' } }
+    }
+    return { outcome: { outcome: 'selected', optionId: wanted } }
+  }
+}
+
+export const hasExecutable = (command: string): boolean =>
+  command.includes('/') || command.includes('\\') ? existsSync(command) : true

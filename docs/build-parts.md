@@ -9,7 +9,7 @@
 3. ~~契约扩展：`isNodeId`、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`~~（已完成）
 4. ~~spawn 核心：id 规则、节点/会话两套闸、await/并行、失败返回值、spawn 日志与回放对账~~（已完成；board 与产物账接线在 `runs/src/host.ts`，`wh_spawn` 的 MCP 桥留到 6）
 5. ~~job object 句柄：原生绑定、`spawn` 即建 job、`killTree()` 一律 `TerminateJobObject`~~（已完成；无绑定降级 `taskkill /T`）
-6. executor-acp：`session/new`、`set_mode` 权限档、`request_permission` 策略回调、`session/cancel`、`session/load`、usage 记账、`wh_spawn` 的 MCP 桥
+6. ~~executor-acp：`session/new`、`set_mode` 权限档、`request_permission` 策略回调、`session/cancel`、`session/load`、usage 记账、`wh_spawn` 的 MCP 桥~~（已完成；假 ACP 单测，真模型跑通留到 10）
 7. ~~目录 ACL 写保护：`inbox` 只读、`out`/`work` 可写、`cas` 只读；例外清单~~（已完成；例外还要在执行器落地时接上）
 8. 调度器 + 状态机：ready、失败传播、attempt、闸门暂停/恢复
 9. board CLI：`run` / `board` / `trace --show pack` / `resume`

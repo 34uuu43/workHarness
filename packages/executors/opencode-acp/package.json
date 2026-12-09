@@ -1,0 +1,14 @@
+{
+  "name": "@wh/executor-acp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@wh/contracts": "workspace:*",
+    "@wh/sandbox": "workspace:*"
+  }
+}

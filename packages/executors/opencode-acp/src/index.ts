@@ -1,0 +1,201 @@
+import { mkdir, readFile } from 'node:fs/promises'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  BaseExecutor,
+  type Capability,
+  type ExecHandle,
+  type RunCtx,
+  type RunEvent,
+  type RunRequest,
+} from '@wh/contracts'
+import { fenceCapability, openFence, type Fence } from '@wh/sandbox'
+import { openSpawnBridge, type SpawnBridge } from './bridge.ts'
+import { tierFor, writeAgentConfig, type PermissionTier, type ProviderConfig } from './config.ts'
+import { mcpServerEntry } from './mcp.ts'
+import { AcpSession, type PermissionPolicy } from './session.ts'
+
+/** 节点内存硬顶 1 GiB；进程数上限与 ADR-0007 的表一致。 */
+const MEMORY_BYTES = 1024 * 1024 * 1024
+const MAX_PROCESSES = 16
+
+export interface AcpExecutorOptions {
+  /** ACP 可执行文件；默认 `opencode`。 */
+  readonly command?: string
+  readonly args?: readonly string[]
+  /** `provider/model`；节点可用 `req.model` 覆盖。 */
+  readonly model: string
+  /** provider 名与可用模型，写进节点配置。 */
+  readonly provider?: readonly string[]
+  readonly providerConfig?: readonly ProviderConfig[]
+  /** 额外环境变量（测试注入假 ACP 用）。 */
+  readonly env?: Readonly<Record<string, string>>
+}
+
+export class AcpExecutor extends BaseExecutor {
+  readonly kind = 'opencode-acp'
+  readonly #sessions = new Map<string, AcpSession>()
+  readonly #fences = new Map<string, Fence>()
+
+  constructor(readonly options: AcpExecutorOptions) {
+    super()
+  }
+
+  capabilities(): readonly Capability[] {
+    return ['stream', 'tools', 'resume', 'cancel', 'sandbox']
+  }
+
+  /** 权限回调按路径来：外部目录拒绝，工作目录内放行。 */
+  #policy(req: RunRequest): PermissionPolicy {
+    const roots = [req.paths.work, req.paths.inbox]
+    const inside = (raw: string): boolean => {
+      const absolute = resolve(req.paths.work, raw)
+      return roots.some((root) => {
+        const back = relative(root, absolute)
+        return !back.startsWith('..')
+      })
+    }
+
+    return (request) => {
+      if (request.tool === 'external_directory') return 'reject'
+      if (request.tool === 'bash') return 'once'
+      const paths = collectPaths(request)
+      if (paths.length > 0 && !paths.every(inside)) return 'reject'
+      return 'once'
+    }
+  }
+
+  async *run(req: RunRequest, ctx: RunCtx): AsyncIterable<RunEvent> {
+    const key = sessionKey(req)
+    const agentDir = join(dirname(req.paths.work), 'agent')
+    await mkdir(agentDir, { recursive: true })
+
+    const model = req.model ?? this.options.model
+    const tier: PermissionTier = await writeAgentConfig(
+      {
+        dir: agentDir,
+        model,
+        ...(this.options.provider === undefined ? {} : { provider: this.options.provider }),
+        ...(this.options.providerConfig === undefined
+          ? {}
+          : { fallbackProviders: this.options.providerConfig }),
+      },
+      req.depth,
+    )
+
+    let bridge: SpawnBridge | null = null
+    let fence: Fence | null = null
+    let session: AcpSession | null = null
+    let onAbort: (() => void) | null = null
+
+    try {
+      bridge = await openSpawnBridge(ctx.spawn)
+      fence = openFence({ memoryBytes: MEMORY_BYTES, maxProcesses: MAX_PROCESSES })
+      this.#fences.set(key, fence)
+
+      const entry = fileURLToPath(new URL('./mcp-entry.ts', import.meta.url))
+      session = new AcpSession({
+        command: this.options.command ?? 'opencode',
+        args: this.options.args ?? ['acp', '--pure', '--cwd', req.paths.work],
+        cwd: req.paths.work,
+        env: {
+          ...process.env,
+          ...this.options.env,
+          ...req.env,
+          OPENCODE_CONFIG_DIR: agentDir,
+        },
+        log: ctx.log,
+        ...(req.resumeToken === undefined ? {} : { resume: req.resumeToken }),
+        mcpServers: [mcpServerEntry(entry, bridge.url)],
+        policy: this.#policy(req),
+        onSession: () => {},
+      })
+      this.#sessions.set(key, session)
+
+      const abort = (): void => session?.cancel()
+      onAbort = abort
+      ctx.signal.addEventListener('abort', abort, { once: true })
+
+      try {
+        await session.open(tier, model)
+        fence.assign(session.pid)
+      } catch (error) {
+        ctx.signal.removeEventListener('abort', abort)
+        yield {
+          kind: 'done',
+          stopReason: 'failed',
+          error: {
+            code: 'executor-spawn-failed',
+            message: error instanceof Error ? error.message : String(error),
+            detail: { fence: fenceCapability() },
+          },
+        }
+        return
+      }
+
+      ctx.log(`[acp] 会话 ${session.sessionId}（${tier}，${model}）`)
+      const brief = await briefOf(req).catch(() => '（brief.md 读不到）')
+
+      void session.prompt(`${brief}\n\n${PROMPT}`).catch((error: unknown) => {
+        ctx.log(`[acp] prompt 结束异常：${error instanceof Error ? error.message : String(error)}`)
+      })
+
+      for await (const event of session.events()) {
+        if (event.kind === 'done') {
+          yield { ...event, resumeToken: session.sessionId }
+          return
+        }
+        yield event
+      }
+
+      yield { kind: 'done', stopReason: ctx.signal.aborted ? 'cancelled' : 'completed' }
+    } finally {
+      if (onAbort !== null) ctx.signal.removeEventListener('abort', onAbort)
+      this.#sessions.delete(key)
+      await session?.close().catch(() => {})
+      await fence?.close().catch(() => {})
+      this.#fences.delete(key)
+      await bridge?.close().catch(() => {})
+    }
+  }
+
+  async cancel(handle: ExecHandle): Promise<void> {
+    const key = `${handle.runId}/${handle.nodeId}`
+    this.#sessions.get(key)?.cancel()
+    await this.#fences.get(key)?.kill()
+  }
+}
+
+const PROMPT = [
+  '按 ../brief.md 干活。输入都在 ../inbox/（只读），产物写 ../out/。',
+  '结束时必须写 ../out/summary.md，≤8 KB，只写结论与留给父节点的话。',
+  '需要子节点就调 `wh_spawn`；它默认等子节点结束并回摘要。',
+].join('\n')
+
+const sessionKey = (req: RunRequest): string => `${req.runId}/${req.nodeId}`
+
+/** 从权限请求里抠路径字面量；认相对与绝对两种写法。 */
+function collectPaths(request: { readonly input: unknown; readonly title: string }): string[] {
+  const found: string[] = []
+  const scan = (value: unknown): void => {
+    if (typeof value === 'string') {
+      if (/^[A-Za-z]:[\\/]|^\/|^\.\.?[\\/]/.test(value) || /[\\/]/.test(value)) found.push(value)
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) scan(item)
+      return
+    }
+    if (value !== null && typeof value === 'object') {
+      for (const item of Object.values(value)) scan(item)
+    }
+  }
+  scan(request.input)
+  if (found.length === 0) scan(request.title)
+  return found
+}
+
+const briefOf = (req: RunRequest): Promise<string> =>
+  readFile(join(dirname(req.paths.work), 'brief.md'), 'utf8')
+
+export { tierFor }

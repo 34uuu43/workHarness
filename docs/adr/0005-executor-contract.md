@@ -34,6 +34,16 @@ ADR-0001 说"执行器可替换"，但没定义执行器**必须提供什么**�
 - `additionalDirectories` 不参与允许清单，别指望它挂外部目录。
 - 提示和 brief 里的路径统一用 `/`：`..\x` 经 PowerShell 会掉成 `..x`。
 
+**实现备注（`packages/executors/opencode-acp`）**：
+
+- 每节点配置写在 `nodes/<id>/agent/opencode.json`，`OPENCODE_CONFIG_DIR` 指过去；三档 agent（`wh-node`/`wh-deep`/`wh-leaf`）都写进去，`default_agent` 按 depth 选 —— 深度只决定初始档，后续仍可 `set_mode`。
+- `session/cancel` 是**通知**：`Rpc.notify` 不带 `id`，用例里断言了入站消息没有 `id` 字段。
+- 权限回调落在 `policy`：`bash` 一律 `once`，`external_directory` 一律 `reject`，其余按路径是否在 `work`/`inbox` 内判。
+- `wh_spawn` 的 MCP 服务端是**独立子进程**（`mcp-entry.ts`），工具调用经 `127.0.0.1` 上的随机端口 + token 回打父进程，再落到 `RunCtx.spawn`。MCP 的 stdout 归协议，不能兼做回调通道。
+- 节点进程一 spawn 就 `fence.assign(pid)`；`cancel` 除了发通知还 `fence.kill()`，不指望 ACP 自己收干净。
+- `stopReason` 映射：`cancelled`→`cancelled`，`max_tokens`/`max_turn_requests`→`budget-exceeded`，其余→`completed`。
+- 单测用 `test/fake-acp.mjs` 走同一套按行 JSON-RPC，不接模型。
+
 ## 4. 权限档（按 depth）
 
 | depth | mode      | bash | edit | webfetch      |

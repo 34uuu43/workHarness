@@ -203,6 +203,15 @@ importers:
 
   packages/contracts: {}
 
+  packages/executors/opencode-acp:
+    dependencies:
+      '@wh/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
+      '@wh/sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox
+
   packages/graph:
     dependencies:
       '@wh/contracts':
