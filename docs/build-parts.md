@@ -7,7 +7,7 @@
 1. ~~graph：YAML 解析、深度、lint 六条~~（已完成）
 2. ~~runs：pack 物化/冻结、CAS、brief、收产物、board~~（已完成；inbox 真只读未做）
 3. ~~契约扩展：`isNodeId`、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`~~（已完成）
-4. ~~spawn 核心：id 规则、节点/会话两套闸、await/并行、失败返回值、spawn 日志与回放对账~~（已完成；`wh_spawn` 的 MCP 桥留到 6）
+4. ~~spawn 核心：id 规则、节点/会话两套闸、await/并行、失败返回值、spawn 日志与回放对账~~（已完成；board 与产物账接线在 `runs/src/host.ts`，`wh_spawn` 的 MCP 桥留到 6）
 5. ~~job object 句柄：原生绑定、`spawn` 即建 job、`killTree()` 一律 `TerminateJobObject`~~（已完成；无绑定降级 `taskkill /T`）
 6. executor-acp：`session/new`、`set_mode` 权限档、`request_permission` 策略回调、`session/cancel`、`session/load`、usage 记账、`wh_spawn` 的 MCP 桥
 7. ~~目录 ACL 写保护：`inbox` 只读、`out`/`work` 可写、`cas` 只读；例外清单~~（已完成；例外还要在执行器落地时接上）
