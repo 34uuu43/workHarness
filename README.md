@@ -39,7 +39,7 @@
 
 ```
 packages/contracts*   # 纯类型契约，不 import 任何 dsh/opencode 实现
-packages/kernel*      # Cordis 引导、profile 装配、执行器注册；CLI 只有 doctor/boot/graph
+packages/kernel*      # Cordis 引导、profile 装配、执行器注册；CLI：doctor/boot/graph/run/resume/board/trace
 packages/graph*       # YAML 严格解析、DSL 校验、深度、lint
 packages/runs*        # board、pack 物化/冻结、CAS、摘要校验、spawn 控制器、调度器
 packages/sandbox*     # job object 围栏、NTFS 写保护 ACL、降级 taskkill/进程组
@@ -59,9 +59,30 @@ packages/board        # 图与状态视图
 skills/ plugins/      # 一等公民扩展件
 ```
 
+## 跑起来
+
+```bash
+pnpm harness graph lint                      # 静态检查（error 阻塞）
+
+# --provider：{ name, baseURL, models } 的 JSON，写进节点配置
+# --input：图入参，可重复，落 CAS
+# --yes：人工闸门自动放行（TTY 里不写就会问人）
+pnpm harness run graphs/demo/v1.yaml \
+  --model my_provider/some-model \
+  --provider provider.json \
+  --input topic=topic.txt \
+  --yes
+
+pnpm harness board <runId>                   # 一屏看谁在跑、谁卡住、产出了什么
+pnpm harness trace <runId> <node>            # 单节点：状态事件、brief、日志
+pnpm harness resume <runId> ...              # 按 spawn 日志重放，入参要重新给
+```
+
+`--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。
+
 ## 状态
 
-M0（骨架与契约）已完成，M1（上下文包竖切）进行中：契约、spawn 核心、I2 沙箱、ACP 执行器、调度器已落地并有单测；仍缺 `harness run / board / trace / resume`、参考图跑通与真模型验证。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
+M0（骨架与契约）已完成，M1（上下文包竖切）进行中：契约、spawn 核心、I2 沙箱、ACP 执行器、调度器与 CLI（`run/resume/board/trace`）已落地并有单测；真模型冒烟图跑通了单 agent 与「父节点开子节点」两条。仍缺：参考图全量跑通、取消/预算在真机型态下的复核、安装包。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

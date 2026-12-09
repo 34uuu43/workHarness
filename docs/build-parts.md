@@ -12,8 +12,9 @@
 6. ~~executor-acp：`session/new`、`set_mode` 权限档、`request_permission` 策略回调、`session/cancel`、`session/load`、usage 记账、`wh_spawn` 的 MCP 桥~~（已完成；假 ACP 单测，真模型跑通留到 10）
 7. ~~目录 ACL 写保护：`inbox` 只读、`out`/`work` 可写；例外清单~~（已完成；`cas`/`nodes` 父目录只读未做，例外清单靠继承权限）
 8. ~~调度器 + 状态机：ready、失败传播、attempt、闸门暂停/恢复~~（已完成；`runs/src/schedule.ts`，单循环推进，无 attempt）
-9. board CLI：`run` / `board` / `trace --show pack` / `resume`
-10. 参考图跑通
+9. ~~board CLI：`run` / `board` / `trace --show pack` / `resume`~~（已完成；含 `--input` 载 CAS、`--provider`、闸门 TTY 询问 / `--yes` 放行）
+10. ~~运行期宿主节点：`join`/`tool` 拼 inbox 写 summary、`launchSpawned` 把子节点挂进同一调度器、cancel 回传终态~~（已完成；`join`/`tool` 零 token、不占会话）
+11. ~~参考图跑通~~（真模型单 agent、父开子节点、参考图一张各跑通一次；M1 验收要求连跑 3 次未做）
 
 约束：
 

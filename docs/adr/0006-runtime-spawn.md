@@ -86,7 +86,7 @@
 
 三条原则：
 
-- **只有 `agent` 占会话配额**。`tool` 在宿主进程内直接调，`join` 就是一次就绪判定，二者都零 token。
+- **只有 `agent` 占会话配额**。`tool`/`join` 都在宿主进程内跑，零 token、不占并发；它们不做工具分发，只是把 `inbox/` 排序拼成 `out/summary.md`（`join` 前面写"汇总 n 份输入"，`tool` 写工具名），超过节点声明的 `maxBytes` 就按 UTF-8 边界截断并注明，assert 闸门照查。
 - 并发上限只有一个池：静态节点与 spawn 出来的子节点抢同一个 `SessionPool`（调度器从 `runtime.controller.pool` 借，不另建），否则两套池各算各的等于没上限。
 - 上限撞到是**返回值**，不是异常：父节点看到 `node-limit-reached` / `session-limit-reached` 还能自己收尾写 summary。
 - 并发给 4 的依据是实测：本机 vLLM 上 3 题并发每轮 19.4s、单跑约 5s，几乎线性劣化。它买的是"不被一个慢节点卡死"，不是吞吐；换远端 API 才值得开到 16。

@@ -39,8 +39,8 @@ ADR-0001 说"执行器可替换"，但没定义执行器**必须提供什么**�
 
 - 每节点配置写在 `nodes/<id>/agent/opencode.json`，`OPENCODE_CONFIG_DIR` 指过去；三档 agent（`wh-node`/`wh-deep`/`wh-leaf`）都写进去，`default_agent` 按 depth 选 —— 深度只决定初始档，后续仍可 `set_mode`。
 - `session/cancel` 是**通知**：`Rpc.notify` 不带 `id`，用例里断言了入站消息没有 `id` 字段。
-- 权限回调落在 `policy`：`bash` 一律 `once`，其余按路径是否在 `work`/`inbox` 内判（`external_directory` 也是走这条，越界才 `reject`）。
-- `wh_spawn` 的 MCP 服务端是**独立子进程**（`mcp-entry.ts`），工具调用经 `127.0.0.1` 上的随机端口 + token 回打父进程，再落到 `RunCtx.spawn`。MCP 的 stdout 归协议，不能兼做回调通道。
+- 权限回调落在 `policy`：`bash`（工具 kind 是 `execute`）一律 `once` —— 路径闸门管不住命令里的路径；其余按路径判，起点是节点的 `work`，落到本次 run 目录内（含 `inbox`/`out`/`brief.md`/`pack.json`/`agent/`）就 `once`，出 run 才 `reject`。请求里的 `…\*` glob 尾巴、成段命令行、带引号路径先剥壳再判。`reject` 回 `reject_once`/`reject_always` 那一项，不是硬塞 `'reject'` 字面量。
+- `wh_spawn` 的 MCP 服务端是**独立子进程**（`mcp-entry.ts`），用 Node 22 的 `--experimental-strip-types` 直接起源码（ACP 子进程 cwd 是节点 `work/`，那里解析不到 `tsx`）；有编译产物 `mcp-entry.js` 时优先用它。工具调用经 `127.0.0.1` 上的随机端口 + token 回打父进程，再落到 `RunCtx.spawn`。MCP 的 stdout 归协议，不能兼做回调通道。
 - 节点进程一 spawn 就 `fence.assign(pid)`；`cancel` 除了发通知还 `fence.kill()`，不指望 ACP 自己收干净。
 - `stopReason` 映射：`cancelled`→`cancelled`，`max_tokens`/`max_turn_requests`→`budget-exceeded`，其余→`completed`。
 - 单测用 `test/fake-acp.mjs` 走同一套按行 JSON-RPC，不接模型。

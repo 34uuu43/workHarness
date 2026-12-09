@@ -24,6 +24,7 @@
 - [x] board 只追加（已通）+ 按层 `inputs.jsonl` 索引（已写，尚无读者）
 - [x] 契约：`isNodeId`（允许 `a/b-1`）、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`（ADR-0006）
 - [x] 运行期扩节点：`wh_spawn` 工具、id 规则、节点 500/子 8/深度 4 + 会话 200/并发 4 五道闸、await 与并行、失败作为返回值、spawn 日志与回放对账
+- [x] `join`/`tool` 节点宿主内执行：排序拼 `inbox/` 写 `out/summary.md`，零 token、不占并发（工具名只进标题，不做分发）
 - [x] `inbox` 只读（ACL DENY 写，ADR-0007）；`out`/`work` 可写
 - [ ] `cas/`、`nodes/` 父目录只读（目前只对每节点 `inbox` 上锁，其余靠继承权限）
 - [x] 每节点 job object 围栏：内存与进程数上限，结束一律 `TerminateJobObject`（CPU 时间不设 job 上限，靠墙钟 cancel）
@@ -32,7 +33,8 @@
 - [ ] 深度降权补齐：`webfetch`/`websearch` 按档已关，`bash` 只在 leaf 档禁；"禁 git push"与"按深度收窄可 spawn 数"未做（全局深度上限 4 已在 spawn 判）
 - [x] node 状态机运行时（board 按 spawner 聚合的视图仍未做）
 - [x] 闸门前可中断、闸门后可恢复（`approve()`；跨 run 恢复走 9）
-- [ ] `harness run <graph>` / `harness board` / `harness resume <runId>` / `harness trace <runId> <node> --show pack` 可用
+- [x] `harness run <graph>` / `harness board` / `harness trace <runId> <node> --show pack` / `harness resume <runId>` 可用；`--input name=path` 载入 CAS，`--provider` 注入 provider JSON，人工闸门在 TTY 里问人、`--yes` 或非 TTY 自动放行
+- 进展：参考图整条链用真模型跑通 1 次（`web`/`docs` 真开会话，`digest` 闸门自动放行后截断到 8191 字节，`publish` 落盘，run `succeeded`）；连跑 3 次、把配额/上限调小验证拒绝码、改入参验回放分叉都还没做
 - **验收**：参考图连跑 3 次；`web` 的 `out/` 只有自己声明的产物、`inbox` 写不进去；父节点 spawn 出的 `web/verify-a-1` 能在 board 里按 spawner 归组；把会话配额调到 2 后 spawn 第 3 个 agent 返回 `session-limit-reached` 而不是崩；把 `MAX_NODES` 调到 3 后 spawn 返回 `node-limit-reached`；任一 spawn 入参被改后回放报 `replay-diverged`；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复。**已知洞**：bash 仍能读兄弟目录、能出网（`spikes/0001`）。
 
 ## M1.5 分发与平台（可与 M1 并行）

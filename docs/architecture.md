@@ -57,7 +57,7 @@ data/
 结论：**权限是提示层，不是沙箱。** 所以分三级兑现，文档按级承诺，代码按级实现：
 
 - **I0 约定**：路径摆在那里，节点可以走 `..`。
-- **I1 工具闸门**：`external_directory: ask` + 策略回调（允许清单内才 `once`），并把节点目录放在非 git 路径下。挡住"无意的乱翻"，挡不住有意的 bash。
+- **I1 工具闸门**：`external_directory: ask` + 策略回调（落点在本 run 目录内才 `once`，出 run 就 `reject`），并把节点目录放在非 git 路径下。挡住"无意的乱翻"，挡不住有意的 bash（bash 的 `execute` 一律放行）。
 - **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out` 可写），bash 也改不坏别人的产物。**注意 I2 不买读隔离**：读兄弟算越界、不算依赖，M1 不做视图。
 
 `data/` 因此有一条硬约束：**不能落在 git 仓库里**，否则 I1 整条失效。M1 交付 I2，不是 I1。
@@ -69,7 +69,7 @@ data/
 3. **返回必须蒸馏**：每个节点必须产出有字节上限（默认 8 KB）的 `summary.md`，上游只被摘要喂。读很多、回很少是机制，不是自觉。
 4. **深度降权**：depth ≥2 起 `webfetch`/`websearch` 由 `deny` 接住（bash 里的 `curl` 仍能出网）；"禁 git push"与"按深度收紧可 spawn 数"还没接，现在只有全局深度上限 4。落地方式是按 depth 切 `mode`（`session/set_mode`），不靠模型自觉。
 5. **输入缺失静态检测**：契约正文提到 `inbox/x` 但包里没有 → `lint` 告警（启发式，只告警）。
-6. **`harness trace <runId> <node> --show pack`**：原样打印它当时看到的东西。CLI 还没实现；节点日志目前落在 `nodes/<id>/acp.log` 并由调度器 `logs()` 留在内存，board 只记状态事件，不存日志正文。
+6. **`harness trace <runId> <node> --show pack`**：原样打印它当时看到的东西（`--show pack` 打印 `pack.json`，另有 brief 与日志）。节点日志落在 `nodes/<id>/acp.log`，board 只记状态事件，不存日志正文。
 7. **重跑用冻结包**：复用旧 `pack.json` 保证可比；换输入 = 派生新 run。收尾时重算 inbox 哈希、被就地改过报 `artifact-mutated` 目前**还没接**。
 
 预算里有两笔固定开销必须记：**每节点新会话约 20k 输入 token**（系统提示 + 工具定义，实测 18.8k–20.7k，与任务无关）；以及**每条会话的冷启动墙钟**。`budget.tokens` 不含开机费就是假的。
@@ -145,6 +145,7 @@ nodes:
 - `await` 默认 `true`（当场拿摘要）；显式 `false` 才并行，且要自己再 spawn 一个 join。
 - 硬闸分两类：**节点**（全 run 500、单父 8、深度 4）和**会话**（全 run 200、并发 4）。撞了返回错误码而不是崩。
 - 节点很便宜（一个目录 + 一次复制），会话才是钱（每会话开机费约 20k token）。只有 `agent` 节点占会话配额；`tool`/`join` 在宿主进程内跑，零 token、不受并发限制。
+- 宿主执行的语义是定死的：把 `inbox/` 里所有文件按名字排序，拼成 `## <文件名>\n\n<正文>` 一节节，前面加一行标题（`join` 写"汇总 n 份输入"，`tool` 写工具名），整体落 `out/summary.md`。`tool` 的 `tool:` 名目前只是写进标题，**没有**按名字分发到真实工具；别的输出路径不会被生成，声明了就会在收产物时失败。摘要超过节点声明的 `maxBytes` 时按 UTF-8 边界截断、末尾留一行"已截断"——宿主没有模型可蒸馏，截断比报错有用。assert 闸门照查，取消只在启动前判（跑起来之后判不到中途）。
 - 回放绑 spawn 日志（`node-requested` / `node-spawned`），入参哈希不一致即 `replay-diverged`。
 
 细则见 ADR-0006。lint 对动态图的保护力下降，这是明码标价的代价。
@@ -157,8 +158,9 @@ nodes:
 - 会话配额在**放行时**同步记账：池满就让 agent 留在 `pending`，不先占坑再排队，避免"发了又被挡"。
 - 池宽取自图上的 `concurrency.maxConcurrentSessions`，`start()` 时夹到硬顶 16 再 `resize`；收窄不打断在跑的。
 - 全 run 只有**一个** `SessionPool`，由 `SpawnController` 持有，调度器经 `runtime.controller.pool` 借用。静态节点与运行期 spawn 的子节点必须抢同一个池，两套池等于没有并发上限。
+- 运行期 spawn 出来的子节点也挂进**同一个调度器**（`launchSpawned()`），走同一套放行/记账/收产物，不在 spawn 回调里另起一条执行链。
 - 带 `human` 闸门的节点先落 `awaiting-approval` 并写 board，`approve()` 只把这一状态推回 `ready`。
-- `cancel()` 一次到底：`pending`→`blocked`、`ready`/`awaiting-approval`→`cancelled`、`running` 收 abort，run 记 `cancelled`。
+- `cancel()` 一次到底：`pending`→`blocked`、`ready`/`awaiting-approval`→`cancelled`、`running` 收 abort，run 记 `cancelled`；每个终态同时同步给 `SpawnController`，等着的父节点不会永远挂在 await 上。
 - 被取消可分为两种落点：执行前（含物化、上锁期间）判 `cancelled` 不启动；执行中由执行器以 `cancelled` 收尾。
 - 预算撞墙（token 或 `wallMs`）记 `budget-exceeded`，与普通失败区分。
 - run 收尾时对整棵 `runs/<runId>` 做一次 `resetTree`（`icacls /reset /t`），把 ACL 拆掉，否则临时目录删不干净——不是每节点一次。
