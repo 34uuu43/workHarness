@@ -78,7 +78,7 @@ data/
 
 ### 2.3 两种共享
 
-- **A 纯隔离（默认）**：兄弟各干各的，父节点负责汇总。同层被多个子节点引用的相同字节在 CAS 里只有一份（`levels/<levelId>/inputs.jsonl` 的索引文件目前只留了 `levelIndexPath`，写入还没接）。
+- **A 纯隔离（默认）**：兄弟各干各的，父节点负责汇总。同层被多个子节点引用的相同字节在 CAS 里只有一份；`levels/<levelId>/inputs.jsonl` 按层登记 hash/size/origin/by，**目前只写不读**（没有消费者）。
 - **B 分层共享区（`share: level`）**：额外挂一层 `levels/<levelId>/share/` 可写共享区，供兄弟共同编辑同一份文件。冲突按 `artifact-conflict` 失败交人工，`concurrency.sharedLevel` 可强制该层串行。**尚未实现，最后做。**
 
 ### 2.4 节点定义
@@ -192,7 +192,7 @@ skills/ plugins/ # 计划
 5. **节点只能读 `inbox`、只能写 `work` 与 `out`**；`share` 是唯一例外，需显式声明。
 6. **每个节点必须产出合格的 `summary.md`**，否则节点失败。
 7. **产物按内容哈希寻址**；`pack.json` 记来源、节点、深度、清单哈希（执行器版本记在 board 的 `node-running`，不进 pack）。
-8. **预算硬上限**：节点级 + 运行级 token/时间/磁盘，触顶即 kill。
+8. **预算硬上限**：`wallMs` 由调度器定时 `cancel` 硬收；token 在 `usage` 事件到达时判（一轮结束才拿到数，只能事后判死、掐不了中途）；`diskBytes` 目前只在 lint 校验，运行期还没量。
 9. **深度降权**：越深权限越窄，深度上限 4。
 10. skill/plugin 安装必须来源可溯（锁定 + 校验和 + provenance），禁 `latest`。
 

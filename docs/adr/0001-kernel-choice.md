@@ -68,7 +68,7 @@
 - 负面 / 需接受：
   - dsh 处于 rc，**每周都要盯**；`dsh-schedule` 等包版本线各异（0.0.1-rc.x / 0.1.x-alpha），必须固定。
   - 自研状态机与沙箱有真实工作量，M1 前无法"开箱即用"。
-  - Windows 上沙箱能力弱于 Linux（pwsh 围栏 + worktree 只能算半隔离），生产自动化建议 WSL2/容器。
+  - Windows 上沙箱弱于 Linux：只有 job object 围栏 + ACL 写保护，读隔离与关网都不完整（ADR-0007 §6/§7）；生产自动化建议 WSL2/容器。
 - 退出策略：若 Cordis 走死，`packages/kernel` 是唯一重写点（约 1 个包的体积），contracts 与全部流程不受影响。
 
 ## 6. 补充事实（批准时核实，加固本决策）

@@ -209,7 +209,8 @@ export class Scheduler {
   async #launch(node: Node, acquired: (() => void) | null): Promise<void> {
     this.#inflight.add(node.id)
     const lease = acquired
-    try {      if (node.gate?.kind === 'human' && this.#states.get(node.id) === 'pending') {
+    try {
+      if (node.gate?.kind === 'human' && this.#states.get(node.id) === 'pending') {
         this.#move(node.id, 'awaiting-approval')
         await this.options.runtime.board({
           kind: 'node-awaiting',

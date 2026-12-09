@@ -21,7 +21,7 @@
 - [x] `brief.md` 生成（目标/格式/边界/预算/输入清单），cwd=`work`，产物只从 `out/` 收
 - [x] `summary.md` 存在性与字节上限校验，缺了即节点失败；未声明产物只报告不失败
 - [x] CAS：内容寻址、临时文件+原子改名、读取重算哈希、损坏报 `artifact-corrupt`
-- [ ] board 只追加（已通）+ 按层 `inputs.jsonl` 索引（`levelIndexPath` 已定义，还没有写入方）
+- [x] board 只追加（已通）+ 按层 `inputs.jsonl` 索引（已写，尚无读者）
 - [x] 契约：`isNodeId`（允许 `a/b-1`）、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`（ADR-0006）
 - [x] 运行期扩节点：`wh_spawn` 工具、id 规则、节点 500/子 8/深度 4 + 会话 200/并发 4 五道闸、await 与并行、失败作为返回值、spawn 日志与回放对账
 - [x] `inbox` 只读（ACL DENY 写，ADR-0007）；`out`/`work` 可写
