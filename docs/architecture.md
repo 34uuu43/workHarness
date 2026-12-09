@@ -163,6 +163,7 @@ nodes:
 - `cancel()` 一次到底：`pending`→`blocked`、`ready`/`awaiting-approval`→`cancelled`、`running` 收 abort，run 记 `cancelled`；每个终态同时同步给 `SpawnController`，等着的父节点不会永远挂在 await 上。
 - 被取消可分为两种落点：执行前（含物化、上锁期间）判 `cancelled` 不启动；执行中由执行器以 `cancelled` 收尾。
 - 预算撞墙（token 或 `wallMs`）记 `budget-exceeded`，与普通失败区分。
+- 执行器在 `done` 里带 `error` 时按原 `code` 记 `node-failed`（例如 job object 嵌套挂不上报 `executor-spawn-failed`），不再被收产物阶段的 `summary-missing` 盖掉。
 - run 收尾时对整棵 `runs/<runId>` 做一次 `resetTree`（`icacls /reset /t`），把 ACL 拆掉，否则临时目录删不干净——不是每节点一次。
 
 ## 3. 仓库结构

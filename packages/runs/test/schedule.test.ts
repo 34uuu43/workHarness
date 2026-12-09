@@ -385,6 +385,33 @@ describe('取消', () => {
     expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
   }, 20_000)
 
+  it('执行器自己报的错误码原样记进 board，不被 summary-missing 盖掉', async () => {
+    const executor: Executor = {
+      kind: 'stub',
+      capabilities: () => [],
+      async cancel() {},
+      async *run(): AsyncIterable<RunEvent> {
+        yield {
+          kind: 'done',
+          stopReason: 'failed',
+          error: { code: 'executor-spawn-failed', message: '作业对象嵌套，拒绝挂载' },
+        }
+      },
+    }
+    const h = await harness(graph([node('root')]), executor)
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('root'))).toBe('failed')
+    const events = await kinds(h.dataRoot)
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: 'node-failed',
+        code: 'executor-spawn-failed',
+        message: '作业对象嵌套，拒绝挂载',
+      }),
+    )
+  }, 20_000)
+
   it('回放入参对不上就掐掉节点，记 replay-diverged 而不是让它凑合收尾', async () => {
     // 执行器照真机来：spawn 报错时模型往往自己换个说法把它当返回值读完，再照常写 summary。
     const seen: { error?: unknown } = {}

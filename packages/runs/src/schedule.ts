@@ -76,6 +76,7 @@ export class Scheduler {
   readonly #usage = new Map<NodeId, Required<Usage>>()
   readonly #budgetHit = new Set<NodeId>()
   readonly #diverged = new Map<NodeId, ReplayDivergedError>()
+  readonly #errors = new Map<NodeId, { readonly code: string; readonly message: string }>()
   readonly #logs = new Map<NodeId, string[]>()
   #settled: ((status: string) => void) | null = null
   #idleWait: (() => void) | null = null
@@ -427,6 +428,8 @@ export class Scheduler {
         return stop
       }
       case 'done':
+        // 执行器自己报的错要原样留下：否则会被收产物时的 `summary-missing` 盖掉。
+        if (event.error !== undefined) this.#errors.set(id, event.error)
         return event.stopReason
       case 'needs-approval':
         this.#move(id, 'awaiting-approval')
@@ -509,6 +512,8 @@ export class Scheduler {
       return this.#fail(id, 'budget-exceeded', '触到节点预算', 'budget-exceeded')
     const diverged = this.#diverged.get(id)
     if (diverged !== undefined) return this.#fail(id, 'replay-diverged', diverged.message)
+    const reported = this.#errors.get(id)
+    if (reported !== undefined) return this.#fail(id, reported.code, reported.message)
     if (stop === 'cancelled') return this.#fail(id, 'cancelled', '会话被取消', 'cancelled')
 
     const assertError = await this.#assertGate(node)
