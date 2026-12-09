@@ -14,8 +14,9 @@
 
 ## M1 上下文包竖切（不绑定业务）
 
-- [ ] 参考图 `graphs/_reference/`：`web` + `docs`（各自收包）→ `digest`（join + human 闸门）→ `publish`
-- [ ] `harness graph new <id>` 脚手架 + `harness graph lint`（契约必填、包超限、输入缺失、summary 契约、深度与节点上限）
+- [x] 参考图 `graphs/_reference/`：`web` + `docs`（各自收包）→ `digest`（join + human 闸门）→ `publish`
+- [x] `harness graph new <id>` 脚手架 + `harness graph lint`（契约必填、包超限、输入缺失、summary 契约、深度与节点上限）
+- [x] YAML 严格模式解析 + 字段路径到行号的定位（重复键/未知字段直接失败）
 - [ ] 输入边物化：源文件复制进 `inbox/`，`pack.json` 记哈希，inbox 只读
 - [ ] `brief.md` 生成（目标/格式/边界/预算），cwd=`work`，产物只从 `out/` 收
 - [ ] `summary.md` 存在性与字节上限校验，缺了即节点失败

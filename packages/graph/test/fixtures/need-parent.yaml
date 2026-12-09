@@ -1,0 +1,30 @@
+id: broken
+version: 1
+schemaVersion: 1
+title: 有父节点却没写进 needs
+trigger: { kind: manual }
+concurrency: { maxConcurrentNodes: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 1000 }
+nodes:
+  - id: root
+    kind: agent
+    executor: opencode
+    contract:
+      objective: 根
+      format: markdown
+      boundaries: [无]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+  - id: child
+    kind: agent
+    executor: opencode
+    parent: root
+    contract:
+      objective: 子
+      format: markdown
+      boundaries: [无]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown

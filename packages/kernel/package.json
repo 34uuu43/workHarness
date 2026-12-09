@@ -10,6 +10,7 @@
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@wh/contracts": "workspace:*",
+    "@wh/graph": "workspace:*",
     "@wh/platform": "workspace:*",
     "commander": "^15.0.0"
   }

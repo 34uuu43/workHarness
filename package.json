@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.1.0",
+    "@wh/graph": "workspace:*",
     "commander": "^15.0.0"
   }
 }

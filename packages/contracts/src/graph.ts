@@ -74,6 +74,13 @@ export type Gate =
 
 export type OnFailure = 'abort' | 'keep-work' | 'notify'
 
+/** 图级入参：run 启动时由人提供，只能被节点当输入引用。 */
+export interface GraphInputSpec {
+  readonly name: string
+  readonly description?: string
+  readonly required?: boolean
+}
+
 export type NodeKind = 'agent' | 'tool' | 'join'
 
 export interface Node {
@@ -115,6 +122,7 @@ export interface GraphDef {
   readonly description?: string
   readonly trigger: Trigger
   readonly concurrency: ConcurrencyPolicy
+  readonly inputs?: readonly GraphInputSpec[]
   readonly nodes: readonly Node[]
   readonly onFailure: OnFailure
   readonly budget: Budget

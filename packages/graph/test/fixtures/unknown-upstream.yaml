@@ -1,0 +1,34 @@
+id: broken
+version: 1
+schemaVersion: 1
+title: 引用了不存在的上游
+trigger: { kind: manual }
+concurrency: { maxConcurrentNodes: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 1000 }
+nodes:
+  - id: digest
+    kind: join
+    needs: [ghost, other]
+    contract:
+      objective: 合成
+      format: markdown
+      boundaries: [只依据 inbox]
+    inputs:
+      - from: { kind: node, node: ghost, path: summary.md }
+        as: ghost.md
+      - from: { kind: node, node: other, path: summary.md }
+        as: other.md
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+  - id: other
+    kind: agent
+    executor: opencode
+    contract:
+      objective: 干活
+      format: markdown
+      boundaries: [只读 inbox]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown

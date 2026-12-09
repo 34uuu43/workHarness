@@ -1,0 +1,59 @@
+import type { Document } from 'yaml'
+
+export type Level = 'error' | 'warn'
+
+export interface Finding {
+  readonly rule: string
+  readonly level: Level
+  readonly code: string
+  readonly message: string
+  /** 字段路径，如 `nodes[2].contract.objective`。 */
+  readonly path: string
+  readonly file: string
+  readonly line: number
+  readonly column: number
+  readonly hint?: string
+  readonly detail?: Readonly<Record<string, unknown>>
+}
+
+export interface Ctx {
+  readonly file: string
+  readonly doc: Document.Parsed
+  readonly raw: unknown
+  /** 路径 → 源码位置；找不到时退回最近已知位置。 */
+  readonly locate: (path: readonly (string | number)[]) => { line: number; column: number }
+  readonly report: (
+    rule: string,
+    level: Level,
+    code: string,
+    path: readonly (string | number)[],
+    message: string,
+    hint?: string,
+    detail?: Record<string, unknown>,
+  ) => void
+}
+
+export interface LintResult {
+  readonly ok: boolean
+  readonly findings: readonly Finding[]
+}
+
+export function pathText(path: readonly (string | number)[]): string {
+  return path
+    .map((seg, i) => (typeof seg === 'number' ? `[${seg}]` : i === 0 ? seg : `.${seg}`))
+    .join('')
+}
+
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+export function asArray(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+export function asString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}

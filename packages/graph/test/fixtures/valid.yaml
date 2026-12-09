@@ -1,0 +1,92 @@
+id: reference
+version: 1
+schemaVersion: 1
+title: 主题调研最小样例
+description: 两份独立取材，合成一条结论，再发布
+trigger:
+  kind: manual
+concurrency:
+  maxConcurrentNodes: 2
+  sharedLevel: serial
+onFailure: keep-work
+budget:
+  tokens: 400000
+  wallMs: 1800000
+  diskBytes: 52428800
+inputs:
+  - name: topic
+    description: 一句话题目
+    required: true
+nodes:
+  - id: web
+    kind: agent
+    executor: opencode
+    contract:
+      objective: 收集 inbox/topic.md 里主题的公开报道
+      format: out/summary.md 为要点列表，每条带链接
+      boundaries:
+        - 只读公开网页
+        - 不引用付费墙内容
+      tools: [webfetch]
+    inputs:
+      - from: { kind: graph, name: topic }
+        as: topic.md
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+        maxBytes: 8192
+
+  - id: docs
+    kind: agent
+    executor: opencode
+    contract:
+      objective: 从 inbox/topic.md 出发，在本地文档里抽同主题材料
+      format: out/summary.md 为条目列表
+      boundaries:
+        - 只读 inbox
+    inputs:
+      - from: { kind: graph, name: topic }
+        as: topic.md
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+        maxBytes: 8192
+
+  - id: digest
+    kind: join
+    parent: web
+    needs: [web, docs]
+    contract:
+      objective: 合成一份 300 字结论，标注冲突来源
+      format: out/summary.md
+      boundaries:
+        - 只依据 inbox/web.md 与 inbox/docs.md
+    inputs:
+      - from: { kind: node, node: web, path: summary.md }
+        as: web.md
+      - from: { kind: node, node: docs, path: summary.md }
+        as: docs.md
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+        maxBytes: 8192
+    gate:
+      kind: human
+      summary: 确认素材范围
+
+  - id: publish
+    kind: tool
+    tool: publish.report
+    parent: digest
+    needs: [digest]
+    contract:
+      objective: 发布 inbox/digest.md
+      format: 原样落盘
+      boundaries:
+        - 不改写内容
+    inputs:
+      - from: { kind: node, node: digest, path: summary.md }
+        as: digest.md
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown

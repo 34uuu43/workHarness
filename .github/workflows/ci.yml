@@ -33,5 +33,7 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run format
       - run: pnpm run test
+      - name: 图静态检查
+        run: pnpm exec tsx packages/kernel/src/cli.ts graph lint graphs
       - name: 装配冒烟
         run: pnpm exec tsx packages/kernel/src/cli.ts boot

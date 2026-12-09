@@ -1,0 +1,34 @@
+id: broken
+version: 1
+schemaVersion: 1
+title: 输入包超限
+trigger: { kind: manual }
+concurrency: { maxConcurrentNodes: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 1000 }
+nodes:
+  - id: source
+    kind: agent
+    executor: opencode
+    contract:
+      objective: 产出大文件
+      format: 大数据
+      boundaries: [无]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+        maxBytes: 400000
+  - id: sink
+    kind: agent
+    executor: opencode
+    needs: [source]
+    contract:
+      objective: 吃下 inbox/big.md
+      format: markdown
+      boundaries: [只读 inbox]
+    inputs:
+      - from: { kind: node, node: source, path: summary.md }
+        as: big.md
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown

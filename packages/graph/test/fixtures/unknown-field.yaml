@@ -1,0 +1,20 @@
+id: broken
+version: 1
+schemaVersion: 1
+title: 未知字段
+trigger: { kind: manual }
+concurrency: { maxConcurrentNodes: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 1000 }
+nods: []
+nodes:
+  - id: lonely
+    kind: agent
+    executor: opencode
+    contrat:
+      objective: 拼错字段名
+      format: markdown
+      boundaries: [无]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown

@@ -12,6 +12,10 @@ export type SkillName = Branded<string, 'SkillName'>
 
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/
 
+export function isSlug(raw: unknown): raw is string {
+  return typeof raw === 'string' && SLUG.test(raw)
+}
+
 export class InvalidIdError extends Error {
   constructor(
     readonly kind: string,
