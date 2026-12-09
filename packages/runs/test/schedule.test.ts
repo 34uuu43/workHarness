@@ -18,7 +18,7 @@ import { readBoard } from '../src/board.ts'
 import { createSpawnRuntime, type SpawnRuntime } from '../src/host.ts'
 import { SessionPool } from '../src/lease.ts'
 import { Scheduler } from '../src/schedule.ts'
-import { DEFAULT_SPAWN_LIMITS } from '../src/spawn.ts'
+import { DEFAULT_SPAWN_LIMITS, type SpawnLimits } from '../src/spawn.ts'
 
 const rid = runId('r1')
 const roots: string[] = []
@@ -125,7 +125,12 @@ async function harness(def: GraphDef, executor: Executor, concurrency = 4): Prom
 }
 
 /** 运行期 spawn 真的走调度器：launch 指到当前 scheduler。 */
-async function liveHarness(def: GraphDef, executor: Executor, concurrency = 4): Promise<Harness> {
+async function liveHarness(
+  def: GraphDef,
+  executor: Executor,
+  concurrency = 4,
+  limits: Partial<SpawnLimits> = {},
+): Promise<Harness> {
   const dataRoot = await workspace()
   const pool = new SessionPool(concurrency)
   let scheduler: Scheduler | null = null
@@ -137,7 +142,7 @@ async function liveHarness(def: GraphDef, executor: Executor, concurrency = 4): 
       if (scheduler === null) throw new Error('调度器没先建好')
       return scheduler.launchSpawned(spawned, request)
     },
-    limits: { ...DEFAULT_SPAWN_LIMITS, maxSessions: 200 },
+    limits: { ...DEFAULT_SPAWN_LIMITS, maxSessions: 200, ...limits },
   })
   scheduler = new Scheduler({
     dataRoot,
@@ -359,6 +364,22 @@ describe('取消', () => {
     expect(h.scheduler.state(nodeId('root/verify-1'))).toBe('cancelled')
     expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
     expect(seen.result).toMatchObject({ state: 'cancelled' })
+  }, 20_000)
+
+  it('静态节点先占满会话配额，spawn 回 session-limit-reached', async () => {
+    const { executor, seen } = spawnThenWait((ctx) =>
+      ctx.spawn({
+        name: 'verify',
+        kind: 'agent',
+        await: true,
+        contract: { objective: '核对', format: 'markdown', boundaries: ['只读'] },
+      }),
+    )
+    const h = await liveHarness(graph([node('root')]), executor, 4, { maxSessions: 1 })
+
+    await h.scheduler.start()
+    expect(seen.result).toMatchObject({ state: 'rejected', code: 'session-limit-reached' })
+    expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
   }, 20_000)
 })
 

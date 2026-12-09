@@ -47,14 +47,16 @@ export class AcpExecutor extends BaseExecutor {
   }
 
   /**
-   * 权限回调按路径来：只放行**本次 run 的目录**（节点自己的 `work`/`inbox`/`out` 与只读的
-   * `brief.md`/`pack.json`/`agent/` 都在下面；`nodes/`、`levels/` 同级，便于放临时脚本）。
-   * run 之外一律拒绝。`bash`（kind 是 `execute`）一律放行 —— 路径闸门管不住命令里的路径。
+   * 权限回调按路径来：只放行 harness 自己的目录树 —— 安装根往下（`graphs/`、`data/`、
+   * 本次 run 全在下面），再往外一律拒绝。节点会想翻图定义和 board，挡在 run 里只会逼它
+   * 反复换路径、烧 token；真正拦写靠 ACL。`bash`（kind 是 `execute`）一律放行 ——
+   * 路径闸门管不住命令里的路径。
    */
   #policy(req: RunRequest): PermissionPolicy {
-    const nodeDir = dirname(req.paths.work)
-    const runDir = dirname(nodeDir)
-    const roots = [nodeDir, runDir]
+    // work 在 `<data>/runs/<runId>/nodes/<id>/work`：上跳六层是安装根。
+    const up = (path: string, times: number): string =>
+      times === 0 ? path : up(dirname(path), times - 1)
+    const roots = [up(req.paths.work, 6)]
     if (req.paths.share !== undefined) roots.push(req.paths.share)
 
     /** 请求里会出现 `…\*`、带引号的路径、成段的命令行，先剥壳；整段命令直接放过。 */
@@ -188,6 +190,7 @@ export class AcpExecutor extends BaseExecutor {
 
 const PROMPT = [
   '按 ../brief.md 干活。输入都在 ../inbox/（只读），产物写 ../out/。',
+  '路径都相对 cwd（work/）写；安装目录之外的东西先别管，够不着就算了。',
   '结束时必须写 ../out/summary.md，≤8 KB，只写结论与留给父节点的话。',
   '需要子节点就调 `wh_spawn`；它默认等子节点结束并回摘要。',
 ].join('\n')

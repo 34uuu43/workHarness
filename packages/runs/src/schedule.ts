@@ -148,6 +148,8 @@ export class Scheduler {
     // 图上的并发就是池宽；夹到硬顶内，别信手写值。
     this.#pool.resize(Math.min(graph.concurrency.maxConcurrentSessions, MAX_CONCURRENT_SESSIONS))
     runtime.seedGraph(graph.nodes, () => 'pending')
+    // 静态 agent 节点也会真开会话，先记进配额，别让 maxSessions 只管 spawn。
+    runtime.controller.seedSessions(graph.nodes.filter((node) => node.kind === 'agent').length)
     for (const node of graph.nodes) {
       this.#nodes.set(node.id, node)
       this.#states.set(node.id, 'pending')

@@ -94,7 +94,7 @@ function round(sessionId) {
           },
         })
       ask(9001, 'bash', 'bash: echo hi')
-      ask(9002, 'external_directory', '..\\..\\..\\..\\nope')
+      ask(9002, 'external_directory', 'C:\\Windows\\nope')
       ask(9003, 'external_directory', '..\\inbox\\summary.md')
     }
 

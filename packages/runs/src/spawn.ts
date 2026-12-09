@@ -174,6 +174,14 @@ export class SpawnController {
     return this.#sessionsStarted
   }
 
+  /**
+   * 静态图里已经要开的 agent 会话也要占全 run 配额；不灌进来的话，
+   * `maxSessions` 只管得住 spawn 出来的子节点，静态节点一多就形同虚设。
+   */
+  seedSessions(count: number): void {
+    this.#sessionsStarted = Math.max(this.#sessionsStarted, count)
+  }
+
   get nodeCount(): number {
     return this.#nodes.size
   }

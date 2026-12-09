@@ -57,7 +57,7 @@ data/
 结论：**权限是提示层，不是沙箱。** 所以分三级兑现，文档按级承诺，代码按级实现：
 
 - **I0 约定**：路径摆在那里，节点可以走 `..`。
-- **I1 工具闸门**：`external_directory: ask` + 策略回调（落点在本 run 目录内才 `once`，出 run 就 `reject`），并把节点目录放在非 git 路径下。挡住"无意的乱翻"，挡不住有意的 bash（bash 的 `execute` 一律放行）。
+- **I1 工具闸门**：`external_directory: ask` + 策略回调（落点在 harness 安装目录内才 `once`，再往外 `reject`），并把节点目录放在非 git 路径下。挡住"无意的乱翻"，挡不住有意的 bash（bash 的 `execute` 一律放行）。
 - **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out` 可写），bash 也改不坏别人的产物。**注意 I2 不买读隔离**：读兄弟算越界、不算依赖，M1 不做视图。
 
 `data/` 因此有一条硬约束：**不能落在 git 仓库里**，否则 I1 整条失效。M1 交付 I2，不是 I1。
@@ -155,7 +155,7 @@ nodes:
 `runs/src/schedule.ts`。**一个 run 只有一个推进循环**，不递归重入：能跑的一次全放出去，然后等状态变化（`#notify`）再算下一轮；没有活着的节点就收尾。
 
 - 放行只看 `needs` 全 `succeeded`；`spawnedBy` 不是依赖。
-- 会话配额在**放行时**同步记账：池满就让 agent 留在 `pending`，不先占坑再排队，避免"发了又被挡"。
+- 会话配额在**放行时**同步记账：池满就让 agent 留在 `pending`，不先占坑再排队。静态 `agent` 节点在 `start()` 时先按节点数记进同一个全 run 计数（与 spawn 共用），所以调小 `maxSessions` 后 spawn 直接回 `session-limit-reached`，静态节点一多也不会让配额形同虚设。
 - 池宽取自图上的 `concurrency.maxConcurrentSessions`，`start()` 时夹到硬顶 16 再 `resize`；收窄不打断在跑的。
 - 全 run 只有**一个** `SessionPool`，由 `SpawnController` 持有，调度器经 `runtime.controller.pool` 借用。静态节点与运行期 spawn 的子节点必须抢同一个池，两套池等于没有并发上限。
 - 运行期 spawn 出来的子节点也挂进**同一个调度器**（`launchSpawned()`），走同一套放行/记账/收产物，不在 spawn 回调里另起一条执行链。
