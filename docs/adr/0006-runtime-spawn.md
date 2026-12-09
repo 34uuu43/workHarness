@@ -96,8 +96,9 @@
 动态图的回放不能只靠冻结包，必须靠 spawn 日志：
 
 - 每次 spawn 先写 `node-requested`（含入参哈希与 spawner），建成后写 `node-spawned`（含最终 id）。
-- 重放时按 `node-requested` 序列逐个对账：入参哈希不一致 → `replay-diverged`，停。
-- 回放目前仍会**真的 spawn 并真的跑**：只对账、不跳过；"从记录复用子图、不再请求"还没做。
+- 重放时按 `node-requested` 序列逐个对账：入参哈希不一致 → `replay-diverged`，本节点立刻 abort、收尾记 `node-failed`，run `failed`，不让它凑合往下跑。
+- `resume` 追加在**原 run** 上（同一个 `runId`、同一份 board），不另开新 run，否则台账对不上。
+- 回放目前仍会**真的 spawn 并真的跑**：只对账、不跳过；"从记录复用子图、不再请求"还没做。也正因为请求是模型现写的，契约正文改一个字哈希就变——回放一份 `agent` 图的实际前提是模型复述出同一份请求，对不上就停是设计意图，不是 bug。
 
 ### 2.6 lint 降级（诚实版）
 

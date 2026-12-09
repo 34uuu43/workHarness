@@ -277,7 +277,8 @@ function watchGates(scheduler: Scheduler, yes: boolean): { readonly stop: () => 
 async function runGraph(file: string | null, opts: RunOptions, resume?: RunContext): Promise<void> {
   const graph = resume?.graph ?? (await compileFile(file ?? graphFile('')))
   const dataRoot = resolve(opts.data ?? 'data')
-  const runId = newRunId()
+  // resume 追加到原 run：board、节点目录、产物都留在同一处，回放才对得上账。
+  const runId = resume?.runId ?? newRunId()
   const cas = new Cas(casRoot(dataRoot))
   const model = opts.model ?? process.env['WH_MODEL']
   // 全静态 join/tool 的图不开会话，model 可以缺省。

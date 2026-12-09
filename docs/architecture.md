@@ -58,7 +58,7 @@ data/
 
 - **I0 约定**：路径摆在那里，节点可以走 `..`。
 - **I1 工具闸门**：`external_directory: ask` + 策略回调（落点在安装根内才 `once`，再往外 `reject`；安装根由 CLI 传 cwd，不靠路径推），并把节点目录放在非 git 路径下。挡住"无意的乱翻"，挡不住有意的 bash（bash 的 `execute` 一律放行）。
-- **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out` 可写），bash 也改不坏别人的产物。**注意 I2 不买读隔离**：读兄弟算越界、不算依赖，M1 不做视图。
+- **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out` 可写），bash 也改不坏别人的产物。写保护只在 run 进行中成立：run 一收尾就对整棵 `runs/<runId>` 做 `icacls /reset`，好让归档可读可改、也才能再 resume。**注意 I2 不买读隔离**：读兄弟算越界、不算依赖，M1 不做视图。
 
 `data/` 因此有一条硬约束：**不能落在 git 仓库里**，否则 I1 整条失效。M1 交付 I2，不是 I1。
 

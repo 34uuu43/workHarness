@@ -67,7 +67,8 @@ pnpm harness graph lint                      # 静态检查（error 阻塞）
 # --provider：{ name, baseURL, models } 的 JSON，写进节点配置
 # --input：图入参，可重复，落 CAS
 # --yes：人工闸门自动放行（TTY 里不写就会问人）
-pnpm harness run graphs/demo/v1.yaml \
+# graphs/_reference/v1.yaml 是静态四节点样例；graphs/spawn/v1.yaml 是父节点运行期开子节点的样例
+pnpm harness run graphs/_reference/v1.yaml \
   --model my_provider/some-model \
   --provider provider.json \
   --input topic=topic.txt \
@@ -75,7 +76,7 @@ pnpm harness run graphs/demo/v1.yaml \
 
 pnpm harness board <runId>                   # 一屏看谁在跑、谁卡住、产出了什么
 pnpm harness trace <runId> <node>            # 单节点：状态事件、brief、日志
-pnpm harness resume <runId> ...              # 按 spawn 日志重放，入参要重新给
+pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志重放，入参要重新给；请求对不上报 replay-diverged
 ```
 
 `--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。

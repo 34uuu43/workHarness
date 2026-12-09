@@ -23,7 +23,7 @@ import { ledgerResolver, type SpawnRuntime } from './host.ts'
 import { inboxDir, nodeDir, outDir, runDir } from './layout.ts'
 import type { SessionPool } from './lease.ts'
 import { materialize } from './materialize.ts'
-import type { SpawnNode } from './spawn.ts'
+import { ReplayDivergedError, type SpawnNode } from './spawn.ts'
 
 const run = promisify(exec)
 
@@ -75,6 +75,7 @@ export class Scheduler {
   readonly #aborts = new Map<NodeId, AbortController>()
   readonly #usage = new Map<NodeId, Required<Usage>>()
   readonly #budgetHit = new Set<NodeId>()
+  readonly #diverged = new Map<NodeId, ReplayDivergedError>()
   readonly #logs = new Map<NodeId, string[]>()
   #settled: ((status: string) => void) | null = null
   #idleWait: (() => void) | null = null
@@ -367,7 +368,19 @@ export class Scheduler {
             {
               signal: abort.signal,
               log: (line) => void this.#appendLog(node.id, line),
-              spawn: (request) => this.options.runtime.controller.spawn(node.id, request),
+              spawn: async (request) => {
+                try {
+                  return await this.options.runtime.controller.spawn(node.id, request)
+                } catch (error) {
+                  // 回放分叉不是「再换一种问法」能救的：记录的图已经和这次不符，跑下去只会
+                  // 混进上一轮的产物。掐掉本节点，收尾记 replay-diverged。
+                  if (error instanceof ReplayDivergedError) {
+                    this.#diverged.set(node.id, error)
+                    abort.abort()
+                  }
+                  throw error
+                }
+              },
             },
           )
 
@@ -494,6 +507,8 @@ export class Scheduler {
     const id = node.id
     if (this.#budgetHit.has(id))
       return this.#fail(id, 'budget-exceeded', '触到节点预算', 'budget-exceeded')
+    const diverged = this.#diverged.get(id)
+    if (diverged !== undefined) return this.#fail(id, 'replay-diverged', diverged.message)
     if (stop === 'cancelled') return this.#fail(id, 'cancelled', '会话被取消', 'cancelled')
 
     const assertError = await this.#assertGate(node)

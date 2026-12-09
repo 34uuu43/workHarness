@@ -9,6 +9,7 @@ import {
   type Executor,
   type GraphDef,
   type Node,
+  type NodeId,
   type RunCtx,
   type RunEvent,
   type RunRequest,
@@ -130,6 +131,7 @@ async function liveHarness(
   executor: Executor,
   concurrency = 4,
   limits: Partial<SpawnLimits> = {},
+  replay?: readonly { readonly spawner: NodeId; readonly requestSha: string }[],
 ): Promise<Harness> {
   const dataRoot = await workspace()
   const pool = new SessionPool(concurrency)
@@ -143,6 +145,7 @@ async function liveHarness(
       return scheduler.launchSpawned(spawned, request)
     },
     limits: { ...DEFAULT_SPAWN_LIMITS, maxSessions: 200, ...limits },
+    ...(replay === undefined ? {} : { replay }),
   })
   scheduler = new Scheduler({
     dataRoot,
@@ -380,6 +383,41 @@ describe('取消', () => {
     await h.scheduler.start()
     expect(seen.result).toMatchObject({ state: 'rejected', code: 'session-limit-reached' })
     expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
+  }, 20_000)
+
+  it('回放入参对不上就掐掉节点，记 replay-diverged 而不是让它凑合收尾', async () => {
+    // 执行器照真机来：spawn 报错时模型往往自己换个说法把它当返回值读完，再照常写 summary。
+    const seen: { error?: unknown } = {}
+    const executor: Executor = {
+      kind: 'stub',
+      capabilities: () => [],
+      async cancel() {},
+      async *run(req: RunRequest, ctx: RunCtx): AsyncIterable<RunEvent> {
+        await mkdir(join(req.paths.work, '..', 'out'), { recursive: true })
+        try {
+          await ctx.spawn({
+            name: 'child',
+            kind: 'agent',
+            contract: { objective: '做事', format: 'markdown', boundaries: ['只读'] },
+          })
+        } catch (error) {
+          seen.error = error
+        }
+        await writeFile(join(req.paths.work, '..', 'out', 'summary.md'), '凑合\n', 'utf8')
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const recorded = [{ spawner: nodeId('root'), requestSha: 'f'.repeat(64) }]
+    const h = await liveHarness(graph([node('root')]), executor, 4, {}, recorded)
+
+    await h.scheduler.start()
+    expect(seen.error).toMatchObject({ code: 'replay-diverged' })
+    expect(h.scheduler.state(nodeId('root'))).toBe('failed')
+    const events = await kinds(h.dataRoot)
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: 'node-failed', code: 'replay-diverged' }),
+    )
+    expect(events).toContainEqual({ kind: 'run-end', status: 'failed' })
   }, 20_000)
 })
 

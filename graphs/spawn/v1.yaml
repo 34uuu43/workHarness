@@ -1,0 +1,31 @@
+# 运行期 spawn 样例：父节点自己开一个子节点、等摘要、再收尾。
+# wallMs 给得宽（15 分钟），因为模型学会 wh_spawn 之前会先翻源码。
+id: spawn
+version: 1
+schemaVersion: 1
+title: 父节点开子节点
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 2, sharedLevel: serial }
+inputs:
+  - name: topic
+onFailure: abort
+budget: { tokens: 120000, wallMs: 900000, diskBytes: 2097152 }
+nodes:
+  - id: lead
+    kind: agent
+    executor: opencode-acp
+    contract:
+      objective: |
+        1. 第一步就调 `wh_spawn`，参数照抄（`await` 用默认 true）：
+           {"name":"check","kind":"agent","await":true,
+            "contract":{"objective":"用一句话概括 inbox/topic.md","format":"markdown","boundaries":["只读 inbox"]},
+            "inputs":[{"from":{"kind":"graph","name":"topic"}}],
+            "outputs":[{"path":"summary.md","mediaType":"text/markdown"}]}
+        2. 拿到子节点返回的摘要后，把「父节点收到子节点摘要：<摘要>」写进 `out/summary.md`。
+      format: markdown
+      boundaries: [只读 inbox，只写 out]
+    inputs:
+      - from: { kind: graph, name: topic }
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
