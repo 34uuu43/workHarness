@@ -15,8 +15,14 @@ export type SpawnRejection =
   | 'depth-limit-reached'
   | 'session-limit-reached'
   | 'bad-name'
+  | 'bad-contract'
+  | 'missing-summary-output'
+  | 'bad-tool'
+  | 'bad-alias'
+  | 'pack-overflow'
   | 'input-missing'
   | 'unknown-input'
+  | 'unknown-need'
 
 /** 父节点发起的一次扩节点请求。字段比静态 `Node` 少：id、parent、depth 由运行时定。 */
 export interface SpawnRequest {
