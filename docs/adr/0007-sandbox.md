@@ -1,6 +1,6 @@
 # ADR-0007 沙箱：进程围栏 + 写保护（I2）
 
-- 状态：**提案**（待批准）
+- 状态：**已采纳**（2026-12-09 批准，沙箱包已落地）
 - 日期：2026-12-09
 - 前置：ADR-0004、ADR-0005、ADR-0006
 - 依据：`docs/spikes/0001`（bash 一律绕得过权限闸门）
@@ -22,7 +22,7 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 | 别人写不进我的 `out/`             | ❌  | ✅                |
 | 我改不了 `inbox/`（自己或别人的） | ❌  | ✅                |
 | 跨节点写坏对方的产物              | ❌  | ✅                |
-| 内存/CPU/进程数硬顶               | ❌  | ✅                |
+| 内存/进程数硬顶，CPU 时间不设     | ❌  | ✅（CPU 靠墙钟）  |
 | 超时/崩溃留一窝子进程             | ❌  | ✅                |
 | 读别人的文件（bash `cat ../x`）   | ❌  | ❌（越界，见 §6） |
 
@@ -36,37 +36,39 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 
 - 每个节点一个 Job Object，创建即设：
 
-  | 限制                                          | 值                                 |
-  | --------------------------------------------- | ---------------------------------- |
-  | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`          | 开                                 |
-  | `JOB_OBJECT_LIMIT_JOB_MEMORY`                 | `budget.memoryBytes`（默认 1 GiB） |
-  | `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`             | 16                                 |
-  | `JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION` | 开                                 |
-  | `JOB_OBJECT_UILIMIT_HANDLES`                  | 开                                 |
+  | 限制                                          | 值                                       | 现状                        |
+  | --------------------------------------------- | ---------------------------------------- | --------------------------- |
+  | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`          | 开                                       | 已设                        |
+  | `JOB_OBJECT_LIMIT_JOB_MEMORY`                 | 常量 1 GiB（`MEMORY_BYTES`，暂不吃预算） | 已设（另设 PROCESS_MEMORY） |
+  | `JOB_OBJECT_LIMIT_ACTIVE_PROCESS`             | 16                                       | 已设                        |
+  | `JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION` | 开                                       | 已设                        |
+  | `JOB_OBJECT_UILIMIT_HANDLES`                  | 开                                       | **未设**                    |
 
 墙钟不设 job 时间上限，由调度器定时 `cancel` + `terminate` 兜：job 的 user-time 是 CPU 时间，不是墙钟，会误伤等 IO 的节点。
 
 - acp 进程 spawn 后立刻 `AssignProcessToJobObject`，整棵子树被自动收编。
 - 结束/失败/超时/取消一律 `TerminateJobObject`，**不靠 `child.kill()`**（kill 只杀一个）。
-- Job 句柄只由调度器持有，节点内进程拿不到。
+- 围栏由**执行器**按节点持有（`AcpExecutor.#fences`），节点跑完 `close()`，取消走 `kill()`；调度器只管在超时时发 `cancel`。
 
 **实现备注（踩过的）**：
 
 - 没有原生绑定时降级成 `taskkill /T /F`，只有"不留孤儿"这一条，没有内存/进程数上限。`fenceCapability()` 返回 `'taskkill'` 就是在说这件事，别当成功。
-- `AssignProcessToJobObject` 在进程已经属于一个不允许嵌套的 job 时会 `ERROR_ACCESS_DENIED`（某些 CI）。这时**不能**当作节点失败静默吞掉，要记进 board。
+- `AssignProcessToJobObject` 在进程已经属于一个不允许嵌套的 job 时会 `ERROR_ACCESS_DENIED`（某些 CI）。现在它会冒成节点失败（`executor-spawn-failed`），**没有**静默降级；单独记一条 board 事件还没接。
 - 编译期坑：VS2026 只有 `node-gyp >= 13` 认得出；源文件是 UTF-8 而控制台是 CP936 时，中文注释会把编译打坏，`binding.gyp` 里必须带 `/utf-8`。
 
 ### 3.2 写保护（ACL）
 
 目录权限按节点一次性设置，`icacls` 走 SID 而不是用户名：
 
-| 目录               | ACE                                                       |
-| ------------------ | --------------------------------------------------------- |
-| `nodes/<id>/inbox` | `(OI)(CI)(DENY)(WD,AD,DC)` 给当前用户 —— 内容不可改不可加 |
-| `nodes/<id>/out`   | `(OI)(CI)(M)` 允许（可写）                                |
-| `nodes/<id>/work`  | 全允许                                                    |
-| `nodes/`（父）     | `(OI)(CI)(RX)` —— 只读遍历                                |
-| `cas/`             | `(OI)(CI)(RX)` 且**不给写**（写 CAS 是宿主的活）          |
+| 目录               | ACE                                                       | 现状               |
+| ------------------ | --------------------------------------------------------- | ------------------ |
+| `nodes/<id>/inbox` | `(OI)(CI)(DENY)(WD,AD,DC)` 给当前用户 —— 内容不可改不可加 | 已接（`readOnly`） |
+| `nodes/<id>/out`   | `(OI)(CI)(M)` 允许（可写）                                | 已接（`writable`） |
+| `nodes/<id>/work`  | 同 `out`                                                  | 已接（`writable`） |
+| `nodes/`（父）     | `(OI)(CI)(RX)` —— 只读遍历                                | 未接，靠继承权限   |
+| `cas/`             | `(OI)(CI)(RX)` 且**不给写**（写 CAS 是宿主的活）          | 未接，靠继承权限   |
+
+现状只有 `schedule.ts` 在每节点上锁/解锁（`writable` ×2 + `readOnly`），父目录与 `cas/` 还没显式设。
 
 **坑（必须写进实现备注）**：ACL 求值 DENY 优先于 ALLOW，且继承的 DENY 会压过子目录的显式 ALLOW。所以：
 
@@ -79,7 +81,7 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 
 ### 3.3 必须开的例外
 
-只读会把正常工具打死，下面这些不例外就跑不起来：
+只读会把正常工具打死，下面这些不例外就跑不起来。**当前实现只对 `inbox` 加了 DENY、对 `out`/`work` 加了 ALLOW，其余路径仍是继承权限，所以这些例外是"自然成立"，不是逐条配置出来的**——哪天把父目录也收紧，这份清单就得变成真的白名单：
 
 - `%TEMP%`、`%LOCALAPPDATA%\opencode`：可写（缓存、LSP、日志）。
 - `OPENCODE_CONFIG_DIR`：可写（会话状态要落盘）。

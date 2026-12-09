@@ -122,7 +122,7 @@ budget:
 nodes:
   - id: first
     kind: agent
-    executor: opencode
+    executor: opencode-acp
     contract:
       objective: 待补：这个节点只干这一件事
       format: 待补：产出格式，必须落到 out/summary.md

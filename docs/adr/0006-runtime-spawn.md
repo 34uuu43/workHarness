@@ -1,6 +1,6 @@
 # ADR-0006 图的形状：运行期扩节点（dynamic spawn）
 
-- 状态：**提案**（待批准）
+- 状态：**已采纳**（2026-12-09 批准）
 - 日期：2026-12-09
 - 取代：ADR-0004 后果段"图的形状是静态"那句
 - 依据：`docs/spikes/0001`（`mcpServers` 回调宿主已实测可用）
@@ -43,11 +43,13 @@
 
 ```jsonc
 // await: false
-{ "nodeId": "web/verify-doc-a-1" }
+{ "state": "spawned", "nodeId": "web/verify-doc-a-1" }
 // await: true（终态才返回）
-{ "nodeId": "web/verify-doc-a-1", "state": "succeeded", "summary": "……摘要≤8 KB……" }
+{ "state": "succeeded", "nodeId": "web/verify-doc-a-1", "summary": "……摘要≤8 KB……" }
 // 失败同样返回，不抛给模型
-{ "nodeId": "web/verify-doc-a-1", "state": "failed", "code": "output-missing", "message": "缺 summary.md" }
+{ "state": "failed", "nodeId": "web/verify-doc-a-1", "code": "output-missing", "message": "缺 summary.md" }
+// 被闸挡下：没有 nodeId
+{ "state": "rejected", "code": "session-limit-reached", "message": "……" }
 ```
 
 失败返回而不是抛错，是为了让"带错误再 spawn 一个 fix"成为普通写法——这就是重试环，不需要 `retry` 语法。
@@ -67,7 +69,7 @@
 
 - `needs` 元素还是 nodeId 字面量，可以是运行期拿到的字符串 —— **不引入表达式引擎**。
 - 要"等一批"，就由父节点再 spawn 一个 `kind: 'join'` 节点，`needs` 列出那批 id。
-- join 语义只有一个：**全等**。任一 need 失败 → join 变 `blocked`（可被人工或 `onNeedsFailure: continue` 放行）。
+- join 语义只有一个：**全等**。任一 need 失败 → join 变 `blocked`（`onNeedsFailure: continue` 放行尚未实现，现在只能人工重放）。
 - 不做"等任意"（race）。要 race 就开两个 join。
 
 ### 2.4 防爆
@@ -85,6 +87,7 @@
 三条原则：
 
 - **只有 `agent` 占会话配额**。`tool` 在宿主进程内直接调，`join` 就是一次就绪判定，二者都零 token。
+- 并发上限只有一个池：静态节点与 spawn 出来的子节点抢同一个 `SessionPool`（调度器从 `runtime.controller.pool` 借，不另建），否则两套池各算各的等于没上限。
 - 上限撞到是**返回值**，不是异常：父节点看到 `node-limit-reached` / `session-limit-reached` 还能自己收尾写 summary。
 - 并发给 4 的依据是实测：本机 vLLM 上 3 题并发每轮 19.4s、单跑约 5s，几乎线性劣化。它买的是"不被一个慢节点卡死"，不是吞吐；换远端 API 才值得开到 16。
 
@@ -92,9 +95,9 @@
 
 动态图的回放不能只靠冻结包，必须靠 spawn 日志：
 
-- 每次 spawn 先写 `node-requested`（含入参、包清单哈希），建成后写 `node-spawned`（含最终 id）。
+- 每次 spawn 先写 `node-requested`（含入参哈希与 spawner），建成后写 `node-spawned`（含最终 id）。
 - 重放时按 `node-requested` 序列逐个对账：入参哈希不一致 → `replay-diverged`，停。
-- 允许"重放但不再请求"（子图已冻结）。
+- 回放目前仍会**真的 spawn 并真的跑**：只对账、不跳过；"从记录复用子图、不再请求"还没做。
 
 ### 2.6 lint 降级（诚实版）
 
@@ -111,11 +114,11 @@
 ### 2.7 契约与代码改动
 
 - `NodeId` 允许 `a/b-1` 形态；新增 `isNodeId`，静态 id 仍用 `isSlug`。
-- `Node.spawnedBy?: NodeId`（运行期节点必填，手写节点为空）。
+- `Node.spawnedBy?: NodeId`：直系父节点；运行期节点必填，手写节点等同 `parent`，根节点为空。
 - `SpawnRequest.kind: 'agent' | 'tool' | 'join'`；只有 `agent` 占会话配额。
 - `RunRequest` 增 `spawnedBy?`；`RunCtx` 增 `spawn(req): Promise<SpawnResult>`。
 - board 事件增 `node-requested` / `node-spawned`。
-- `MAX_NODES` 从 50 放到 500（>100 只 warn）；新增 `MAX_SESSIONS_PER_RUN=200`、`MAX_CONCURRENT_SESSIONS=16`、`DEFAULT_CONCURRENT_SESSIONS=4`。`MAX_NODES` 检查从 `compile` 挪到调度器；`compile` 只发警告。
+- `MAX_NODES` 从 50 放到 500（>100 只 warn）；新增 `MAX_SESSIONS_PER_RUN=200`、`MAX_CONCURRENT_SESSIONS=16`、`DEFAULT_CONCURRENT_SESSIONS=4`。静态部分仍由 `compile` 在 >500 时直接拒（静态就超了没得救），运行期新增的由 `SpawnController` 按同一额度计数。
 - `concurrency.maxConcurrentNodes` **改名** `concurrency.maxConcurrentSessions`（旧名会让人以为节点稀缺）。
 
 ## 3. 后果

@@ -24,8 +24,9 @@ export interface GraphRef {
 }
 
 /**
- * 执行器能碰到的路径。默认只有 work 可写、inbox 只读；
- * `share` 仅在节点声明 `share: level` 时存在。
+ * 执行器能碰到的路径。只有 `work`（cwd，可写）与 `inbox`（只读）是现行的；
+ * `out` 在 `work` 的兄弟位置、由宿主收产物。
+ * `share` 是预留：图里允许 `share: level`，但调度器还没把共享目录挂上来。
  */
 export interface NodePaths {
   readonly work: string
@@ -36,7 +37,7 @@ export interface NodePaths {
 export interface RunRequest {
   readonly runId: RunId
   readonly nodeId: NodeId
-  /** 运行期节点的 spawner；手写节点为空。 */
+  /** 直接父节点（静态节点的 `parent` 也填这里）；根节点为空。 */
   readonly spawnedBy?: NodeId
   readonly graph: GraphRef
   readonly depth: number
@@ -107,7 +108,7 @@ export interface ExecHandle {
 
 export interface RunCtx {
   readonly signal: AbortSignal
-  /** 执行器进程/会话的日志出口，落到该节点的 board 段。 */
+  /** 执行器进程/会话的日志出口，落到 `nodes/<id>/acp.log`（board 只记状态事件）。 */
   readonly log: (line: string) => void
   /** 父节点调 `wh_spawn` 时的回调；由调度器实现，执行器只负责转发。 */
   readonly spawn: (request: SpawnRequest) => Promise<SpawnResult>

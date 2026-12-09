@@ -45,7 +45,7 @@ data/
 
 ### 2.1.1 隔离靠什么拦（实测，见 `spikes/0001`）
 
-"看不见兄弟"是目标，但**当前没有任何一层真的拦得住**。实测（`opencode-ai@1.18.31`）：
+"看不见兄弟"是目标，但工具权限这一层**只挡得住 read/write，挡不住 bash**。实测（`opencode-ai@1.18.31`）：
 
 | 手段                                             | 拦得住吗                                                |
 | ------------------------------------------------ | ------------------------------------------------------- |
@@ -64,13 +64,13 @@ data/
 
 ### 2.2 七个强制机制
 
-1. **契约必填**：`objective / format / boundaries / budget` 缺失，`lint` 直接拒。
+1. **契约必填**：`objective / format / boundaries` 缺失，`lint` 直接拒；`budget` 可省，省了用图的预算。
 2. **输入包限额**：默认 ≤24 文件、≤256 KB，超限 `lint` 报错，逼父节点做取舍。
 3. **返回必须蒸馏**：每个节点必须产出有字节上限（默认 8 KB）的 `summary.md`，上游只被摘要喂。读很多、回很少是机制，不是自觉。
-4. **深度降权**：depth ≥2 关网、禁 git push、限制继续 spawn；深度上限 4。落地方式是按 depth 换 `mode`（`session/set_mode`），不是靠模型自觉。
-5. **输入缺失静态检测**：brief 提到的路径不在 pack 里 → `lint` 告警 —— 专治"以为子节点知道"。
-6. **`harness trace <runId> <node> --show pack`**：原样打印它当时看到的东西。
-7. **重跑用冻结包**：复用旧 `pack.json` 保证可比；换输入 = 派生新 run。收尾时重算 inbox 哈希，被就地改过则报 `artifact-mutated`。
+4. **深度降权**：depth ≥2 起 `webfetch`/`websearch` 由 `deny` 接住（bash 里的 `curl` 仍能出网）；"禁 git push"与"按深度收紧可 spawn 数"还没接，现在只有全局深度上限 4。落地方式是按 depth 切 `mode`（`session/set_mode`），不靠模型自觉。
+5. **输入缺失静态检测**：契约正文提到 `inbox/x` 但包里没有 → `lint` 告警（启发式，只告警）。
+6. **`harness trace <runId> <node> --show pack`**：原样打印它当时看到的东西。CLI 还没实现；节点日志目前落在 `nodes/<id>/acp.log` 并由调度器 `logs()` 留在内存，board 只记状态事件，不存日志正文。
+7. **重跑用冻结包**：复用旧 `pack.json` 保证可比；换输入 = 派生新 run。收尾时重算 inbox 哈希、被就地改过报 `artifact-mutated` 目前**还没接**。
 
 预算里有两笔固定开销必须记：**每节点新会话约 20k 输入 token**（系统提示 + 工具定义，实测 18.8k–20.7k，与任务无关）；以及**每条会话的冷启动墙钟**。`budget.tokens` 不含开机费就是假的。
 
@@ -78,8 +78,8 @@ data/
 
 ### 2.3 两种共享
 
-- **A 纯隔离（默认）**：兄弟各干各的，父节点负责汇总。同层被多个子节点引用的相同字节在 CAS 里只有一份，`levels/<levelId>/inputs.jsonl` 留一条记录（谁引用了它），子节点仍各拿独立副本。
-- **B 分层共享区（`share: level`）**：额外挂一层 `levels/<levelId>/share/` 可写共享区，供兄弟共同编辑同一份文件。冲突按 `artifact-conflict` 失败交人工，`concurrency.sharedLevel` 可强制该层串行。
+- **A 纯隔离（默认）**：兄弟各干各的，父节点负责汇总。同层被多个子节点引用的相同字节在 CAS 里只有一份（`levels/<levelId>/inputs.jsonl` 的索引文件目前只留了 `levelIndexPath`，写入还没接）。
+- **B 分层共享区（`share: level`）**：额外挂一层 `levels/<levelId>/share/` 可写共享区，供兄弟共同编辑同一份文件。冲突按 `artifact-conflict` 失败交人工，`concurrency.sharedLevel` 可强制该层串行。**尚未实现，最后做。**
 
 ### 2.4 节点定义
 
@@ -92,7 +92,7 @@ schemaVersion: 1
 nodes:
   - id: web
     kind: agent
-    executor: opencode
+    executor: opencode-acp
     contract:
       objective: 收集近 7 天该主题的公开报道
       format: out/summary.md 为要点列表，每条带链接
@@ -104,7 +104,7 @@ nodes:
 
   - id: docs
     kind: agent
-    executor: opencode
+    executor: opencode-acp
     contract:
       objective: 从本地文档目录抽出同主题材料
       format: out/summary.md
@@ -130,14 +130,14 @@ nodes:
     kind: tool
     needs: [digest]
     inputs: [{ from: { kind: node, node: digest, path: summary.md } }]
-    contract: { objective: 发布, format: 无, boundaries: [] }
+    contract: { objective: 发布, format: 无, boundaries: [只发 markdown] }
     outputs: [{ path: summary.md, mediaType: text/markdown }]
     tool: publish.report
 ```
 
 ### 2.5 运行期扩节点
 
-手写 `nodes` 只能表达固定形状。需要"看内容再决定给谁/开几个/要不要重试"时，agent 节点调宿主提供的 `wh_spawn` 工具在跑的过程中建子节点，返回子节点的摘要（`await`）或 id（并行）。
+手写 `nodes` 只能表达固定形状。需要"看内容再决定给谁/开几个/要不要重试"时，agent 节点调宿主提供的 `wh_spawn` 工具在跑的过程中建子节点，返回子节点的摘要（`await`）或 id（并行），结果用 `state` 字段区分 `spawned` / `succeeded` / `failed`。
 
 - 运行期 id 形如 `web/verify-a-1`，手写 id 不带 `/`，两者不撞。
 - 失败以返回值给出（不是异常），父节点自己决定再 spawn 一个修 —— 这就是重试环。
@@ -155,30 +155,32 @@ nodes:
 
 - 放行只看 `needs` 全 `succeeded`；`spawnedBy` 不是依赖。
 - 会话配额在**放行时**同步记账：池满就让 agent 留在 `pending`，不先占坑再排队，避免"发了又被挡"。
+- 池宽取自图上的 `concurrency.maxConcurrentSessions`，`start()` 时夹到硬顶 16 再 `resize`；收窄不打断在跑的。
+- 全 run 只有**一个** `SessionPool`，由 `SpawnController` 持有，调度器经 `runtime.controller.pool` 借用。静态节点与运行期 spawn 的子节点必须抢同一个池，两套池等于没有并发上限。
 - 带 `human` 闸门的节点先落 `awaiting-approval` 并写 board，`approve()` 只把这一状态推回 `ready`。
 - `cancel()` 一次到底：`pending`→`blocked`、`ready`/`awaiting-approval`→`cancelled`、`running` 收 abort，run 记 `cancelled`。
 - 被取消可分为两种落点：执行前（含物化、上锁期间）判 `cancelled` 不启动；执行中由执行器以 `cancelled` 收尾。
 - 预算撞墙（token 或 `wallMs`）记 `budget-exceeded`，与普通失败区分。
-- 每个节点 `finally` 里 `resetTree` 把 ACL 拆掉，否则临时目录删不干净。
+- run 收尾时对整棵 `runs/<runId>` 做一次 `resetTree`（`icacls /reset /t`），把 ACL 拆掉，否则临时目录删不干净——不是每节点一次。
 
 ## 3. 仓库结构
 
 ```
 packages/
   contracts/     # ★ 纯类型：Executor / RunEvent / Node / ContextPack / NodeState / Gate / Skill
-  kernel/        # Cordis 引导、profile 装配、服务注册
-  graph/         # DSL 校验、父链与深度、输入边物化、lint 规则、版本与迁移
-  runs/          # node 状态机、board、pack 冻结、摘要校验、CAS、恢复
-  triggers/      # cron / at / watch / webhook / event
+  kernel/        # Cordis 引导、profile 装配、服务注册、执行器注册表
+  graph/         # DSL 校验、父链与深度、输入边物化、lint 规则（版本与迁移未做）
+  runs/          # node 状态机、board、pack 冻结、摘要校验、CAS、spawn 控制器、调度器
+  triggers/      # cron / at / watch / webhook / event（计划）
   sandbox/       # job object 围栏、NTFS 写保护 ACL、spawn 选项；无绑定时降级 taskkill/进程组
-  skills/        # SKILL.md 注册、来源校验、依赖解析、按节点注入
+  skills/        # SKILL.md 注册、来源校验、依赖解析、按节点注入（计划）
   executors/
-    opencode-acp/  # 主执行器：每节点一个新 ACP 会话，cwd=work，权限档按 depth
-    opencode-cli/  # 兜底
-    dsh-native/    # 进程内（arm64 默认关）
-  board/         # 图与状态视图
+    opencode-acp/  # 已实现。每节点一个新 ACP 会话，cwd=work，权限档按 depth
+    opencode-cli/  # 计划
+    dsh-native/    # 计划（进程内，arm64 默认关）
+  board/         # 图与状态视图（计划）
 graphs/          # 图定义：<id>/v<N>.yaml（发布后只读）+ fixtures 回放录制
-skills/ plugins/
+skills/ plugins/ # 计划
 ```
 
 ## 4. 不变量
@@ -187,9 +189,9 @@ skills/ plugins/
 2. **图发布后只读**；只有 `graphs/` 承载图事实。
 3. **dsh import 不出 kernel / dsh-native 两个包**。
 4. **上下文只经 `inbox` 传递**，节点间不得注入 transcript。
-5. **节点只能读 `inbox`、只能写 `work`**；`share` 是唯一例外，需显式声明。
+5. **节点只能读 `inbox`、只能写 `work` 与 `out`**；`share` 是唯一例外，需显式声明。
 6. **每个节点必须产出合格的 `summary.md`**，否则节点失败。
-7. **产物按内容哈希寻址**，manifest 带来源、节点、执行器版本与 pack 哈希。
+7. **产物按内容哈希寻址**；`pack.json` 记来源、节点、深度、清单哈希（执行器版本记在 board 的 `node-running`，不进 pack）。
 8. **预算硬上限**：节点级 + 运行级 token/时间/磁盘，触顶即 kill。
 9. **深度降权**：越深权限越窄，深度上限 4。
 10. skill/plugin 安装必须来源可溯（锁定 + 校验和 + provenance），禁 `latest`。
@@ -198,24 +200,25 @@ skills/ plugins/
 
 ```ts
 interface Executor {
-  readonly kind: 'opencode-acp' | 'opencode-cli' | 'dsh-native'
-  capabilities(): Capability[]
-  /** 每次调用 = 一个新会话；paths.work 可写，paths.inbox 只读。 */
+  readonly kind: string // 已实现的只有 'opencode-acp'；图里的 executor 字段必须对上注册名
+  capabilities(): readonly Capability[]
+  /** 每次调用 = 一个新会话；paths.work/out 可写，paths.inbox 只读。 */
   run(req: RunRequest, ctx: RunCtx): AsyncIterable<RunEvent>
   cancel(handle: ExecHandle): Promise<void>
 }
 ```
 
-`RunEvent` = 文本增量 | 工具调用 | 产物落盘 | 用量 | 需人工确认 | 结束（含 stopReason）。
-适配器把上游方言压平，**上游结构不得越过 `RunEvent`**；执行器不得跨节点复用会话。
+`RunRequest` 里除了路径和预算，还带 `contract`（会写进 `brief.md`）、`pack`（已冻结的清单）、`depth`、可选 `model`/`resumeToken`、`env`。`RunCtx` 只有 `signal`、`log`、`spawn` 三样——执行器**没有** board 通道，要记 board 由调用方在事件流上做。
+
+`RunEvent` 只有七种：`text` / `tool-call` / `tool-result` / `artifact` / `usage` / `needs-approval` / `done`。适配器把上游方言压平，**上游结构不得越过 `RunEvent`**；执行器不得跨节点复用会话。
 
 ## 6. 安全
 
 - 供应链：`--frozen-lockfile`、osv 扫描、skill 签名/校验和 + 白名单、禁 `latest`。
 - 插件独立 ctx，`dispose` 撤销副作用，崩溃熔断。
-- 审计：每节点记执行器版本、模型、插件集哈希、skill 集哈希、pack 哈希、预算消耗。
+- 审计：目前只落了 pack 哈希（`pack.json`）与执行器名（board `node-running`）；预算用量只在调度器内存里，模型/插件集哈希/skill 集哈希还没记。
 - 密钥走 keychain/环境注入，不落 board；board 文本正则脱敏。
-- 节点只能碰到被授权的 `inbox` 与自己的 `work` —— 这是对抗上下文污染与越权读的主要手段。
+- 节点只能碰到被授权的 `inbox`、自己的 `work`/`out`；I2 之后 `inbox` 与别人的 `out` 写不进。**读**仍不设防：bash 能读兄弟、能出网，这是已知洞。
 
 ## 7. 分发（详见 ADR-0002）
 
@@ -231,5 +234,5 @@ interface Executor {
 - `share: level` 会重新引入兄弟间并发写与污染，只在必要时开。
 - 大图（>500 节点）需要并发上限、按层聚合的 board、work 目录回收；首版超 500 拒跑、超 100 警告。
 - 会话是按条数配额的（`MAX_SESSIONS_PER_RUN=200`），不按 token 预扣，所以一个节点跑飞只会撞并发和墙钟，不会逐 token 掐。
-- Windows 上 `inbox` 只读靠 junction + 约定，真只读等沙箱（M3 前接 WSL2/容器）。
+- Windows 上 `inbox` 已用 NTFS ACL 写成只读（`DENY(WD,AD,DC)`），但读隔离、出网仍无拦截；真要硬隔离还得上 WSL2/容器。
 - 首版单机，无分布式；无图可视化编辑（YAML 为真源）。

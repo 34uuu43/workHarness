@@ -45,7 +45,7 @@ export class AcpExecutor extends BaseExecutor {
     return ['stream', 'tools', 'resume', 'cancel', 'sandbox']
   }
 
-  /** 权限回调按路径来：外部目录拒绝，工作目录内放行。 */
+  /** 权限回调按路径来：`work`/`inbox` 放行，越界拒绝；`bash` 一律放行（路径闸门管不住它）。 */
   #policy(req: RunRequest): PermissionPolicy {
     const roots = [req.paths.work, req.paths.inbox]
     const inside = (raw: string): boolean => {
@@ -57,7 +57,6 @@ export class AcpExecutor extends BaseExecutor {
     }
 
     return (request) => {
-      if (request.tool === 'external_directory') return 'reject'
       if (request.tool === 'bash') return 'once'
       const paths = collectPaths(request)
       if (paths.length > 0 && !paths.every(inside)) return 'reject'
@@ -134,9 +133,11 @@ export class AcpExecutor extends BaseExecutor {
       }
 
       ctx.log(`[acp] 会话 ${session.sessionId}（${tier}，${model}）`)
-      if (ctx.signal.aborted) session.cancel()
       const brief = await briefOf(req).catch(() => '（brief.md 读不到）')
 
+      // 若在开进程/建会话期间就被取消，`cancel()` 会打上标记，`prompt()` 见到标记直接以
+      // cancelled 收尾、不再发请求 —— 因为 cancel 早于 prompt 到达时服务端会把它丢掉。
+      if (ctx.signal.aborted) session.cancel()
       void session.prompt(`${brief}\n\n${PROMPT}`).catch((error: unknown) => {
         ctx.log(`[acp] prompt 结束异常：${error instanceof Error ? error.message : String(error)}`)
       })

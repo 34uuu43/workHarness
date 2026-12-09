@@ -10,7 +10,7 @@
 - [x] CI：typecheck / lint / 单测 / 锁定依赖版本校验
 - [x] `packages/contracts` 全部接口定稿（Executor / RunEvent / NodeState / Artifact / Gate / Trigger / GraphDef / ScopeRef / ConcurrencyPolicy / Skill）
 - [x] kernel 能起一个空 Cordis 树并优雅退出；profile 装配可测
-- **验收**：CI 全绿；`pnpm harness doctor` 输出内核版本、可用执行器、锁定的 dsh 包清单；ADR-0001/0002/0004 获批。
+- **验收**：CI 全绿；`pnpm harness doctor` 输出内核版本、平台矩阵、锁定的 dsh 包清单（"可用执行器"一栏尚未接，恒为"未接入"）；ADR-0001/0002/0004 获批。
 
 ## M1 上下文包竖切（不绑定业务）
 
@@ -21,17 +21,18 @@
 - [x] `brief.md` 生成（目标/格式/边界/预算/输入清单），cwd=`work`，产物只从 `out/` 收
 - [x] `summary.md` 存在性与字节上限校验，缺了即节点失败；未声明产物只报告不失败
 - [x] CAS：内容寻址、临时文件+原子改名、读取重算哈希、损坏报 `artifact-corrupt`
-- [x] board 只追加 + 按层 `inputs.jsonl` 索引（同层同字节一条记录）
+- [ ] board 只追加（已通）+ 按层 `inputs.jsonl` 索引（`levelIndexPath` 已定义，还没有写入方）
 - [x] 契约：`isNodeId`（允许 `a/b-1`）、`Node.spawnedBy`、`RunCtx.spawn`、board 的 `node-requested` / `node-spawned`（ADR-0006）
 - [x] 运行期扩节点：`wh_spawn` 工具、id 规则、节点 500/子 8/深度 4 + 会话 200/并发 4 五道闸、await 与并行、失败作为返回值、spawn 日志与回放对账
-- [x] `inbox` 只读（ACL DENY 写，ADR-0007）；`out`/`work` 可写；`cas` 只读
-- [x] 每节点 job object 围栏：内存/CPU/进程数上限，结束一律 `TerminateJobObject`
+- [x] `inbox` 只读（ACL DENY 写，ADR-0007）；`out`/`work` 可写
+- [ ] `cas/`、`nodes/` 父目录只读（目前只对每节点 `inbox` 上锁，其余靠继承权限）
+- [x] 每节点 job object 围栏：内存与进程数上限，结束一律 `TerminateJobObject`（CPU 时间不设 job 上限，靠墙钟 cancel）
 - [x] 隔离 I1：`external_directory: ask` + 路径允许清单回调，节点目录不在 git 仓库内
 - [x] 权限档位：按 depth 切 `mode`（depth ≥2 关 `webfetch`、收 `bash`）
-- [ ] 深度降权（depth ≥2 关网、禁 push、收 bash）与深度上限 4 的运行时执行（档位已切，含网开关待真模型验证）
-- [x] node 状态机运行时 + `harness board` 按 spawner 聚合的最小视图（状态机已通；board 视图待 9）
+- [ ] 深度降权补齐：`webfetch`/`websearch` 按档已关，`bash` 只在 leaf 档禁；"禁 git push"与"按深度收窄可 spawn 数"未做（全局深度上限 4 已在 spawn 判）
+- [x] node 状态机运行时（board 按 spawner 聚合的视图仍未做）
 - [x] 闸门前可中断、闸门后可恢复（`approve()`；跨 run 恢复走 9）
-- [ ] `harness run <graph>` / `harness resume <runId>` / `harness trace <runId> <node> --show pack` 可用
+- [ ] `harness run <graph>` / `harness board` / `harness resume <runId>` / `harness trace <runId> <node> --show pack` 可用
 - **验收**：参考图连跑 3 次；`web` 的 `out/` 只有自己声明的产物、`inbox` 写不进去；父节点 spawn 出的 `web/verify-a-1` 能在 board 里按 spawner 归组；把会话配额调到 2 后 spawn 第 3 个 agent 返回 `session-limit-reached` 而不是崩；把 `MAX_NODES` 调到 3 后 spawn 返回 `node-limit-reached`；任一 spawn 入参被改后回放报 `replay-diverged`；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复。**已知洞**：bash 仍能读兄弟目录、能出网（`spikes/0001`）。
 
 ## M1.5 分发与平台（可与 M1 并行）

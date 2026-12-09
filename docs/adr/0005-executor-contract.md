@@ -1,7 +1,8 @@
 # ADR-0005 执行器能力契约（executor capability contract）
 
-- 状态：**提案**（待批准）
+- 状态：**已采纳**（2026-12-09 批准）
 - 日期：2026-12-09
+- 实现：`packages/executors/opencode-acp`（已落地，单测走 `test/fake-acp.mjs`）
 - 前置：ADR-0001、ADR-0004
 - 依据：`docs/spikes/0001-acp-capabilities.md`（全部条目为实测，非推测）
 
@@ -22,7 +23,7 @@ ADR-0001 说"执行器可替换"，但没定义执行器**必须提供什么**�
 | 权限回调 | 工具需要许可时回调宿主，宿主按策略答 allow/deny            | `session/request_permission` → 回 `{outcome:{outcome:'selected',optionId}}`，`once`/`always`/`reject` |
 | 取消     | 中止在跑的轮次，并杀掉它拉起的子进程                       | `session/cancel`（**通知，不带 id**，带 id 报 `-32601`）                                              |
 | 恢复     | 用会话 id 在新进程里续上                                   | `session/load {sessionId, cwd}`                                                                       |
-| 用量     | 每轮回真实 token 数                                        | prompt 返回的 `usage.{inputTokens,outputTokens,cachedReadTokens}`                                     |
+| 用量     | 每轮回真实 token 数                                        | prompt 返回的 `usage.{inputTokens,outputTokens}`（另有 `cachedReadTokens`，本项目先只记前两项）       |
 | 回调宿主 | 会话内可调宿主提供的工具                                   | `mcpServers` 挂宿主自建的 stdio MCP                                                                   |
 
 ## 3. 配置注入（必须照做）
@@ -38,11 +39,12 @@ ADR-0001 说"执行器可替换"，但没定义执行器**必须提供什么**�
 
 - 每节点配置写在 `nodes/<id>/agent/opencode.json`，`OPENCODE_CONFIG_DIR` 指过去；三档 agent（`wh-node`/`wh-deep`/`wh-leaf`）都写进去，`default_agent` 按 depth 选 —— 深度只决定初始档，后续仍可 `set_mode`。
 - `session/cancel` 是**通知**：`Rpc.notify` 不带 `id`，用例里断言了入站消息没有 `id` 字段。
-- 权限回调落在 `policy`：`bash` 一律 `once`，`external_directory` 一律 `reject`，其余按路径是否在 `work`/`inbox` 内判。
+- 权限回调落在 `policy`：`bash` 一律 `once`，其余按路径是否在 `work`/`inbox` 内判（`external_directory` 也是走这条，越界才 `reject`）。
 - `wh_spawn` 的 MCP 服务端是**独立子进程**（`mcp-entry.ts`），工具调用经 `127.0.0.1` 上的随机端口 + token 回打父进程，再落到 `RunCtx.spawn`。MCP 的 stdout 归协议，不能兼做回调通道。
 - 节点进程一 spawn 就 `fence.assign(pid)`；`cancel` 除了发通知还 `fence.kill()`，不指望 ACP 自己收干净。
 - `stopReason` 映射：`cancelled`→`cancelled`，`max_tokens`/`max_turn_requests`→`budget-exceeded`，其余→`completed`。
 - 单测用 `test/fake-acp.mjs` 走同一套按行 JSON-RPC，不接模型。
+- **未接**：执行器手上没有 board 通道，`AssignProcessToJobObject` 失败、权限裁决结果目前只进 `ctx.log`（落到节点 `acp.log`），还没写成 board 事件。
 
 ## 4. 权限档（按 depth）
 
@@ -58,7 +60,7 @@ ADR-0001 说"执行器可替换"，但没定义执行器**必须提供什么**�
 
 - 正面：隔离、降权、闸门、预算都有真实落点；换执行器有对照表，不必猜。
 - 负面：接口按 ACP 方言定，第二个执行器要重写这七条；`session/cancel` 必须发通知而非请求这种坑要记进实现备注。
-- 明确不做：路径粒度权限（V1 没有）；靠权限当沙箱（bash 一律绕得出去，真隔离见 M3 的 I2）。
+- 明确不做：路径粒度权限（V1 没有）；靠权限当沙箱（bash 一律绕得出去，真隔离在 M1 由 I2 的 job + ACL 兜，见 ADR-0007）。
 
 ## 6. 复核触发条件
 

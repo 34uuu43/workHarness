@@ -20,7 +20,7 @@ inputs:
 nodes:
   - id: web
     kind: agent
-    executor: opencode
+    executor: opencode-acp
     contract:
       objective: 收集 inbox/topic.md 里主题的公开报道
       format: out/summary.md 为要点列表，每条带链接
@@ -38,7 +38,7 @@ nodes:
 
   - id: docs
     kind: agent
-    executor: opencode
+    executor: opencode-acp
     contract:
       objective: 从 inbox/topic.md 出发，在本地文档里抽同主题材料
       format: out/summary.md 为条目列表

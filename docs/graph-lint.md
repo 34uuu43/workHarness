@@ -5,27 +5,26 @@
 
 ## 规则
 
-| code                                                                      | 级别  | 拦什么                                     |
-| ------------------------------------------------------------------------- | ----- | ------------------------------------------ |
-| `unknown-field`                                                           | error | 拼错字段名。宁可报错不静默丢字段           |
-| `bad-id` / `dup-id` / `dup-input`                                         | error | id 非 slug / 重复                          |
-| `not-object` / `missing-field` / `bad-version` / `bad-schema`             | error | 图头字段缺失或类型错                       |
-| `bad-trigger` / `empty-trigger`                                           | error | 触发器非法或缺参数                         |
-| `bad-concurrency` / `bad-on-failure` / `bad-budget`                       | error | 并发、失败策略、预算非法                   |
-| `no-nodes` / `too-many-nodes`                                             | error | 空图 / 静态节点已超 500                    |
-| `node-budget-tight`                                                       | warn  | 静态节点超 100，审阅开始变贵               |
-| `session-budget-high`                                                     | warn  | 并发会话超本机默认 4                       |
-| `unknown-parent` / `self-parent` / `cycle` / `too-deep`                   | error | 父子关系坏 / 超过深度 4                    |
-| `unknown-need` / `self-need` / `need-parent`                              | error | needs 指向不存在、指向自己、漏掉直系父节点 |
-| `missing-contract` / `empty-field` / `empty-boundaries`                   | error | 契约四段缺失                               |
-| `no-outputs` / `no-summary` / `bad-path` / `dup-path`                     | error | 产物缺失、没有 summary.md、路径逃出 out/   |
-| `no-executor` / `no-tool` / `bad-gate` / `bad-share`                      | error | 节点缺执行器或工具、闸门非法               |
-| `unknown-graph-input` / `unknown-node` / `undeclared-path` / `not-needed` | error | 输入边指向不存在的东西，或没在 needs 点名  |
-| `join-too-few`                                                            | error | join 少于两条节点输入                      |
-| `alias-collision` / `too-many-files` / `too-many-bytes`                   | error | 落点重名、包超 24 文件或 256 KB            |
-| `mention-not-packed`                                                      | warn  | 契约提到 `inbox/x` 但没递进来              |
-| `packed-not-mentioned`                                                    | warn  | 递进来了但正文没提                         |
-| `alias-derived`                                                           | warn  | 多条输入没写 `as`，静态期无法查冲突        |
+| 域          | code                                                                                                                                                                   | 级别  | 拦什么                                            |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------- |
+| `shape`     | `unknown-field`                                                                                                                                                        | error | 拼错字段名。宁可报错不静默丢字段                  |
+| `structure` | `missing-field` / `not-object` / `bad-version` / `bad-schema` / `bad-on-failure` / `bad-budget`                                                                        | error | 图头字段缺失或类型错                              |
+| `structure` | `bad-id` / `dup-id` / `bad-kind` / `bad-parent` / `self-parent` / `unknown-parent` / `cycle`                                                                           | error | 节点 id 与父子关系坏                              |
+| `structure` | `too-deep`                                                                                                                                                             | error | 超过深度 4                                        |
+| `structure` | `bad-trigger` / `empty-trigger` / `bad-concurrency` / `bad-input` / `dup-input`                                                                                        | error | 触发器、并发、图级入参非法                        |
+| `structure` | `no-nodes` / `too-many-nodes`                                                                                                                                          | error | 空图 / 静态节点已超 500                           |
+| `structure` | `node-budget-tight`                                                                                                                                                    | warn  | 静态节点超 100，审阅开始变贵                      |
+| `structure` | `session-budget-high`                                                                                                                                                  | warn  | 并发会话超本机默认 4                              |
+| `structure` | `bad-need` / `unknown-need` / `self-need` / `need-parent`                                                                                                              | error | needs 类型错、指向不存在、指向自己、漏直系父      |
+| `contract`  | `required`+`missing-contract` / `empty-field` / `empty-boundaries` / `empty-boundary` / `bad-tools` / `bad-tool`                                                       | error | 契约四段缺失或工具非法                            |
+| `contract`  | `output`+`no-outputs` / `bad-output` / `bad-path` / `dup-path` / `bad-media-type` / `bad-max-bytes` / `no-summary`                                                     | error | 产物缺失、路径逃出 out/、没有 summary.md          |
+| `contract`  | `budget`+`bad-budget` / `retry`+`bad-retry`                                                                                                                            | error | 节点预算、重试非法                                |
+| `edge`      | `node`+`no-executor` / `no-tool` / `bad-gate` / `bad-share`                                                                                                            | error | 节点缺执行器或工具、闸门或共享档非法              |
+| `edge`      | `input`+`no-from` / `bad-from-kind` / `unknown-graph-input` / `unknown-node` / `no-path` / `undeclared-path` / `not-needed` / `bad-alias` / `bad-inputs` / `bad-input` | error | 输入边指向不存在或没声明的东西，或没在 needs 点名 |
+| `edge`      | `join`+`join-too-few`                                                                                                                                                  | error | join 少于两条节点输入                             |
+| `pack`      | `alias`+`alias-collision` / `size`+`too-many-files` / `size`+`too-many-bytes`                                                                                          | error | 落点重名、包超 24 文件或 256 KB                   |
+| `pack`      | `alias-derived`                                                                                                                                                        | warn  | 多条输入没写 `as`，静态期无法查冲突               |
+| `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                | warn  | 正文提到没递进来，或递进来正文没提                |
 
 error 阻塞合入；warn 只打印。
 

@@ -6,7 +6,7 @@
 
 设计取向：**图是代码，执行器是可替换件，内核只负责插件树。** 人只在闸门处出现，其余交给图。
 
-## 先读这六份文档
+## 先读这几份文档
 
 | 文档                                                                                     | 作用                                                                 |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -14,12 +14,18 @@
 | [docs/adr/0002-distribution-and-platform.md](docs/adr/0002-distribution-and-platform.md) | 分发形态（目录式应用 + 平台安装器）与平台能力矩阵                    |
 | [docs/adr/0003-scope-graph.md](docs/adr/0003-scope-graph.md)                             | 执行模型前身：作用域图（被 0004 部分取代）                           |
 | [docs/adr/0004-context-packet.md](docs/adr/0004-context-packet.md)                       | 上下文模型：节点即纯函数，父节点递上下文包                           |
+| [docs/adr/0005-executor-contract.md](docs/adr/0005-executor-contract.md)                 | 执行器能力契约、配置注入与按深度的权限档                             |
+| [docs/adr/0006-runtime-spawn.md](docs/adr/0006-runtime-spawn.md)                         | 动态图：`wh_spawn`、id 规则、五道闸、回放对账                        |
+| [docs/adr/0007-sandbox.md](docs/adr/0007-sandbox.md)                                     | I2 沙箱：job object 围栏 + NTFS 写保护，以及它**不**买什么           |
+| [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)             | opencode ACP 全部实测事实与坑（执行器据此实现）                      |
 | [docs/architecture.md](docs/architecture.md)                                             | 分层、上下文包、仓库结构、不变量、契约边界                           |
 | [docs/roadmap.md](docs/roadmap.md)                                                       | M0–M6 里程碑、验收标准、风险登记                                     |
 
+文档与代码不一致时，**以代码和测试为准**，并回来改文档。
+
 ## 核心主张
 
-1. **节点即纯函数**：进来一包 `inputs`，出去一份 `outputs`。节点看不见父、祖先和兄弟（M1 靠工具闸门做到 I1，见架构 2.1.1），父节点在 spawn 时决定给什么、给多少。
+1. **节点即纯函数**：进来一包 `inputs`，出去一份 `outputs`。节点只认父节点递来的包；M1 交付 I2（写保护 + 进程围栏），**读兄弟算越界、不算依赖**（见架构 2.1.1）。
 2. **上下文只经包传递**：不传对话、不靠翻目录；包有文件与字节上限，返回必须有定长摘要（读很多、回很少是机制）。
 3. **不重写 agent，重写"上下文边界 + 可信执行"**。模型循环交给成熟执行器（opencode ACP / dsh 原生 agent）。
 4. **内核用 Cordis**（dsh 的插件运行时，MIT）。DI、生命周期、可卸载、热重载——opencode 固定 loop 给不了。
@@ -29,23 +35,33 @@
 
 ## 目录
 
+已建（`*` 为已实现包）：
+
 ```
-packages/contracts   # 纯类型契约，不 import 任何 dsh/opencode 实现
-packages/kernel      # Cordis 引导、profile 装配、服务注册
-packages/graph       # DSL 校验、父链与深度、输入边物化、lint、版本与迁移
-packages/runs        # node 状态机、board、包冻结、摘要校验、CAS 产物、恢复
-packages/triggers    # cron / at / watch / webhook / event
-packages/executors/  # opencode-acp、opencode-cli、dsh-native（每节点一个会话）
-packages/sandbox     # inbox 物化、只读挂载、work 围栏
-packages/skills      # skill 注册/安装/校验（SKILL.md 兼容）
-packages/board       # 图与状态视图
-graphs/              # 图定义（仅追加，带版本）
-skills/ plugins/     # 一等公民扩展件
+packages/contracts*   # 纯类型契约，不 import 任何 dsh/opencode 实现
+packages/kernel*      # Cordis 引导、profile 装配、执行器注册；CLI 只有 doctor/boot/graph
+packages/graph*       # YAML 严格解析、DSL 校验、深度、lint
+packages/runs*        # board、pack 物化/冻结、CAS、摘要校验、spawn 控制器、调度器
+packages/sandbox*     # job object 围栏、NTFS 写保护 ACL、降级 taskkill/进程组
+packages/platform*    # 平台能力矩阵与探测
+packages/executors/
+  opencode-acp*       # 主执行器：每节点一个 ACP 会话
+graphs/               # 图定义（仅追加，带版本）
+```
+
+计划中（尚无目录）：
+
+```
+packages/triggers     # cron / at / watch / webhook / event
+packages/executors/opencode-cli、dsh-native
+packages/skills       # skill 注册/安装/校验（SKILL.md 兼容）
+packages/board        # 图与状态视图
+skills/ plugins/      # 一等公民扩展件
 ```
 
 ## 状态
 
-M0（骨架与契约）已完成，M1（上下文包竖切）进行中。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
+M0（骨架与契约）已完成，M1（上下文包竖切）进行中：契约、spawn 核心、I2 沙箱、ACP 执行器、调度器已落地并有单测；仍缺 `harness run / board / trace / resume`、参考图跑通与真模型验证。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

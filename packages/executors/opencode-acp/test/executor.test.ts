@@ -112,13 +112,13 @@ describe('执行一轮', () => {
     )
   })
 
-  it('权限回调按路径策略答，外部目录拒绝、bash 放行', async () => {
+  it('权限回调按路径策略答：bash 与 inbox 放行，越界拒绝', async () => {
     const { root, work, inbox } = await workspace()
     const executor = new AcpExecutor(fake(root, 'ask'))
     await collect(executor, request({ work, inbox }))
 
     const answers = (await lines(root)).filter((message) => message['result'] !== undefined)
-    expect(answers).toHaveLength(2)
+    expect(answers).toHaveLength(3)
     expect(answers[0]).toEqual({
       jsonrpc: '2.0',
       id: 9001,
@@ -129,15 +129,28 @@ describe('执行一轮', () => {
       id: 9002,
       result: { outcome: { outcome: 'selected', optionId: 'reject' } },
     })
+    expect(answers[2]).toEqual({
+      jsonrpc: '2.0',
+      id: 9003,
+      result: { outcome: { outcome: 'selected', optionId: 'allow_once' } },
+    })
   })
 
   it('取消发的是无 id 通知，并以 cancelled 收尾', async () => {
     const { root, work, inbox } = await workspace()
     const executor = new AcpExecutor(fake(root, 'hang'))
     const controller = new AbortController()
-    setTimeout(() => controller.abort(), 300)
 
-    const events = await collect(executor, request({ work, inbox }), controller.signal)
+    const running = collect(executor, request({ work, inbox }), controller.signal)
+    // 机器慢时 300ms 可能还开不出会话，等 prompt 真发出去再中断。
+    for (let i = 0; i < 250; i += 1) {
+      const seen = await lines(root).catch(() => [] as Record<string, unknown>[])
+      if (seen.some((message) => message['method'] === 'session/prompt')) break
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    controller.abort()
+
+    const events = await running
     expect(events.at(-1)).toMatchObject({ kind: 'done', stopReason: 'cancelled' })
 
     const cancel = (await lines(root)).find((message) => message['method'] === 'session/cancel')

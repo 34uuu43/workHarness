@@ -95,6 +95,7 @@ function round(sessionId) {
         })
       ask(9001, 'bash', 'bash: echo hi')
       ask(9002, 'external_directory', '..\\outside')
+      ask(9003, 'external_directory', '..\\inbox\\summary.md')
     }
 
     finish({ stopReason: 'end_turn', usage: { inputTokens: 123, outputTokens: 45 } })
