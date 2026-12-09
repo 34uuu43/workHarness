@@ -58,7 +58,7 @@ data/
 
 - **I0 约定**：路径摆在那里，节点可以走 `..`。
 - **I1 工具闸门**：`external_directory: ask` + 策略回调（允许清单内才 `once`），并把节点目录放在非 git 路径下。挡住"无意的乱翻"，挡不住有意的 bash。
-- **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out` 可写），bash 也改不坏别人的产物。**注意 I2 也不买读隔离**——读别人仍靠 I1。见 ADR-0007。
+- **I2 沙箱**：job object 围栏 + 目录 ACL 写保护（`inbox` 只读、`out` 可写），bash 也改不坏别人的产物。**注意 I2 不买读隔离**：读兄弟算越界、不算依赖，M1 不做视图。
 
 `data/` 因此有一条硬约束：**不能落在 git 仓库里**，否则 I1 整条失效。M1 交付 I2，不是 I1。
 
@@ -140,6 +140,7 @@ nodes:
 - 运行期 id 形如 `web/verify-a-1`，手写 id 不带 `/`，两者不撞。
 - 失败以返回值给出（不是异常），父节点自己决定再 spawn 一个修 —— 这就是重试环。
 - 唯一 join 语义是"全等"，任一失败则 join 变 `blocked`。
+- `await` 默认 `true`（当场拿摘要）；显式 `false` 才并行，且要自己再 spawn 一个 join。
 - 硬闸：全 run 50 节点、单父 8 子、深度 4，撞了返回错误码而不是崩。
 - 回放绑 spawn 日志（`node-requested` / `node-spawned`），入参哈希不一致即 `replay-diverged`。
 

@@ -3,6 +3,7 @@ import type { NodeContract } from './graph.ts'
 import type { GraphId, NodeId, RunId, SkillName } from './ids.ts'
 import type { ContextPack } from './packet.ts'
 import type { CodedError } from './result.ts'
+import type { SpawnRequest, SpawnResult } from './spawn.ts'
 
 /** 硬预算。触顶即 kill，不询问。 */
 export interface Budget {
@@ -35,6 +36,8 @@ export interface NodePaths {
 export interface RunRequest {
   readonly runId: RunId
   readonly nodeId: NodeId
+  /** 运行期节点的 spawner；手写节点为空。 */
+  readonly spawnedBy?: NodeId
   readonly graph: GraphRef
   readonly depth: number
   readonly paths: NodePaths
@@ -106,6 +109,8 @@ export interface RunCtx {
   readonly signal: AbortSignal
   /** 执行器进程/会话的日志出口，落到该节点的 board 段。 */
   readonly log: (line: string) => void
+  /** 父节点调 `wh_spawn` 时的回调；由调度器实现，执行器只负责转发。 */
+  readonly spawn: (request: SpawnRequest) => Promise<SpawnResult>
 }
 
 export interface Executor {

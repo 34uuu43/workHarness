@@ -213,8 +213,17 @@ function nodes(ctx: Ctx): void {
       'error',
       'too-many-nodes',
       ['nodes'],
-      `节点数 ${raw.length} 超过上限 ${MAX_NODES}`,
+      `静态节点数 ${raw.length} 已超过上限 ${MAX_NODES}`,
       '拆成子图',
+    )
+  } else if (raw.length > Math.floor(MAX_NODES * 0.6)) {
+    ctx.report(
+      'structure/size',
+      'warn',
+      'node-budget-tight',
+      ['nodes'],
+      `静态节点数 ${raw.length} 已占用大半额度（上限 ${MAX_NODES}）`,
+      '运行期 wh_spawn 的节点也算这份额度，留点余量',
     )
   }
 

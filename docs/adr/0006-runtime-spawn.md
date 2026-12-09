@@ -31,11 +31,13 @@
   "contract": { "objective": "...", "format": "...", "boundaries": ["..."], "tools": [] },
   "inputs": [{ "from": { "kind": "node", "node": "docs", "path": "summary.md" }, "as": "doc.md" }],
   "needs": ["web"], // 可选，只许写已存在的 nodeId
-  "await": true, // 默认 false；true 时挂住到子节点终态
+  "await": true, // 默认 true；false 才并行（map 用）
   "outputs": [{ "path": "summary.md", "mediaType": "text/markdown" }],
   "budget": { "tokens": 20000 },
 }
 ```
+
+**`await` 默认 `true`**：父节点当场拿到子摘要，最符合"父节点取舍"。要 fan-out 就显式写 `await: false`，再自己 spawn 一个 join 等着。默认串行是刻意的——默认并行会让父节点在手里什么都没有时继续跑，跟"取舍"背道而驰。
 
 返回：
 
@@ -58,6 +60,8 @@
 | 运行期节点 | `<spawner>/<slug>-<n>` | `web/verify-doc-a-1` |
 
 `n` 是 spawner 内的自增序号，不复用已终态的号。静态 id 不许含 `/`，运行期 id 必含 `/`，两者永不撞；`isNodeId` 按段校验，每段仍是 slug。
+
+命名的一个副作用要记住：`web/verify-a-1` 的目录落在 `nodes/web/verify-a-1/`，即 spawner 目录**里面**。所以 `nodes/web/` 既是 `web` 自己的目录、又是它子节点的父目录；**判断一个目录是不是节点目录看有没有 `pack.json`，别看有没有子目录**。
 
 ### 2.3 依赖与等待
 

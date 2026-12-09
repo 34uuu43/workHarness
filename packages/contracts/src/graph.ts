@@ -88,6 +88,8 @@ export interface Node {
   readonly kind: NodeKind
   /** 树的父节点；根节点省略。深度由此推导，用于降权与共享区命名。 */
   readonly parent?: NodeId
+  /** 谁 spawn 的；手写节点为空，运行期节点必填（见 ADR-0006）。 */
+  readonly spawnedBy?: NodeId
   readonly contract: NodeContract
   readonly inputs?: readonly InputSpec[]
   /** 必须含 summary.md（由 lint 校验）。 */

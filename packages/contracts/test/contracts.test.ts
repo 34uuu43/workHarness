@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { InvalidIdError, nodeId, runId } from '../src/ids.ts'
+import { InvalidIdError, isNodeId, nodeId, runId } from '../src/ids.ts'
+import { isSpawned, MAX_CHILDREN } from '../src/spawn.ts'
 import {
   assertTransition,
   assertTransitionNode,
@@ -46,6 +47,16 @@ describe('ids', () => {
     expect(() => runId('Bad')).toThrow(InvalidIdError)
     expect(() => runId('')).toThrow(InvalidIdError)
     expect(() => runId('a'.repeat(65))).toThrow(InvalidIdError)
+  })
+
+  it('运行期节点 id 带斜杠，手写 id 不带', () => {
+    expect(nodeId('web/verify-a-1')).toBe('web/verify-a-1')
+    expect(isNodeId('web/verify-a-1')).toBe(true)
+    expect(isNodeId('web')).toBe(true)
+    expect(isNodeId('web/')).toBe(false)
+    expect(isNodeId('/web')).toBe(false)
+    expect(isNodeId('web/Verify')).toBe(false)
+    expect(isNodeId('a/b/c')).toBe(true)
   })
 })
 
@@ -125,5 +136,26 @@ describe('能力匹配', () => {
     expect(satisfies(['stream', 'tools'], ['tools'])).toBe(true)
     expect(satisfies(['stream'], ['tools', 'skills'])).toBe(false)
     expect(missing(['stream'], ['tools', 'skills'])).toEqual(['tools', 'skills'])
+  })
+})
+
+describe('spawn', () => {
+  it('被拒的没有 nodeId，其余都算已建', () => {
+    expect(isSpawned({ state: 'rejected', code: 'depth-limit-reached', message: '太深' })).toBe(
+      false,
+    )
+    expect(isSpawned({ state: 'spawned', nodeId: nodeId('a/b-1') })).toBe(true)
+    expect(
+      isSpawned({
+        state: 'failed',
+        nodeId: nodeId('a/b-1'),
+        code: 'output-missing',
+        message: '缺',
+      }),
+    ).toBe(true)
+  })
+
+  it('单父子数上限是 8', () => {
+    expect(MAX_CHILDREN).toBe(8)
   })
 })

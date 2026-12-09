@@ -12,7 +12,8 @@
 | `not-object` / `missing-field` / `bad-version` / `bad-schema`             | error | 图头字段缺失或类型错                       |
 | `bad-trigger` / `empty-trigger`                                           | error | 触发器非法或缺参数                         |
 | `bad-concurrency` / `bad-on-failure` / `bad-budget`                       | error | 并发、失败策略、预算非法                   |
-| `no-nodes` / `too-many-nodes`                                             | error | 空图 / 超过 50 节点                        |
+| `no-nodes` / `too-many-nodes`                                             | error | 空图 / 静态节点已超 50                     |
+| `node-budget-tight`                                                       | warn  | 静态节点超 30，运行期 spawn 会再占额度     |
 | `unknown-parent` / `self-parent` / `cycle` / `too-deep`                   | error | 父子关系坏 / 超过深度 4                    |
 | `unknown-need` / `self-need` / `need-parent`                              | error | needs 指向不存在、指向自己、漏掉直系父节点 |
 | `missing-contract` / `empty-field` / `empty-boundaries`                   | error | 契约四段缺失                               |
