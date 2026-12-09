@@ -1,5 +1,7 @@
 import type { Capability } from './capability.ts'
-import type { GraphId, NodeId, RunId, ScopeId, SkillName } from './ids.ts'
+import type { NodeContract } from './graph.ts'
+import type { GraphId, NodeId, RunId, SkillName } from './ids.ts'
+import type { ContextPack } from './packet.ts'
 import type { CodedError } from './result.ts'
 
 /** 硬预算。触顶即 kill，不询问。 */
@@ -20,25 +22,26 @@ export interface GraphRef {
   readonly version: number
 }
 
-/** 执行器拿到的只读视图，由 runs 层预先挂好 junction/软链。 */
-export interface NodeMounts {
-  /** 自身作用域当前内容 → `in/self`。 */
-  readonly self?: string
-  /** 直接父作用域 → `in/parent`（仅 scope:new 时存在）。 */
-  readonly parent?: string
-  /** 点名的兄弟节点产物 → `in/<nodeId>`。 */
-  readonly nodes?: Readonly<Record<string, string>>
+/**
+ * 执行器能碰到的路径。默认只有 work 可写、inbox 只读；
+ * `share` 仅在节点声明 `share: level` 时存在。
+ */
+export interface NodePaths {
+  readonly work: string
+  readonly inbox: string
+  readonly share?: string
 }
 
 export interface RunRequest {
   readonly runId: RunId
   readonly nodeId: NodeId
   readonly graph: GraphRef
-  /** 节点暂存区，也是唯一可写目录。 */
-  readonly cwd: string
-  readonly writeScope: ScopeId
-  readonly mounts: NodeMounts
-  readonly prompt: string
+  readonly depth: number
+  readonly paths: NodePaths
+  /** 已物化的输入包清单，同时写进 board。 */
+  readonly pack: ContextPack
+  /** 契约简报正文，由 runs 层生成后写进 brief.md。 */
+  readonly contract: NodeContract
   readonly model?: string
   readonly skills: readonly SkillRef[]
   readonly budget: Budget
@@ -57,7 +60,7 @@ export interface Usage {
 }
 
 export interface ProducedArtifact {
-  /** 相对 cwd 的路径；由 runs 层计算 sha256 并转存 CAS。 */
+  /** 相对 `out/` 的路径，由 runs 层转存 CAS。 */
   readonly path: string
   readonly mediaType: string
 }

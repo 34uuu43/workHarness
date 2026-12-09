@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  InvalidIdError,
-  childScope,
-  nodeId,
-  ROOT_SCOPE,
-  runId,
-  scopeId,
-  type ScopeId,
-} from '../src/ids.ts'
+import { InvalidIdError, nodeId, runId } from '../src/ids.ts'
 import {
   assertTransition,
   assertTransitionNode,
@@ -17,13 +9,37 @@ import {
   isTerminalState,
 } from '../src/run.ts'
 import { missing, satisfies } from '../src/capability.ts'
-import { planScope } from '../src/scope.ts'
-import { assertGraphSize, GraphSizeError, MAX_NODES } from '../src/graph.ts'
+import {
+  assertDepth,
+  assertGraphSize,
+  depthOf,
+  GraphDepthError,
+  GraphSizeError,
+  levelOf,
+  MAX_DEPTH,
+  MAX_NODES,
+  type Node,
+} from '../src/graph.ts'
+import {
+  assertPackSize,
+  assertSummary,
+  MAX_INBOX_FILES,
+  PackOverflowError,
+  SummaryMissingError,
+  SummaryTooLargeError,
+} from '../src/packet.ts'
+
+const node = (id: string, parent?: string): Node => ({
+  id: nodeId(id),
+  kind: 'agent',
+  ...(parent ? { parent: nodeId(parent) } : {}),
+  contract: { objective: 'o', format: 'f', boundaries: ['b'] },
+  outputs: [{ path: 'summary.md', mediaType: 'text/markdown' }],
+})
 
 describe('ids', () => {
-  it('接受合法 slug（含作用域点号）', () => {
+  it('接受合法 slug', () => {
     expect(runId('20261209-abc123')).toBe('20261209-abc123')
-    expect(scopeId('s0.3')).toBe('s0.3')
   })
 
   it('拒绝大写、空串与超长', () => {
@@ -31,58 +47,47 @@ describe('ids', () => {
     expect(() => runId('')).toThrow(InvalidIdError)
     expect(() => runId('a'.repeat(65))).toThrow(InvalidIdError)
   })
+})
 
-  it('子作用域由父派生，天然唯一', () => {
-    expect(childScope(ROOT_SCOPE, 1)).toBe('s0.1')
-    expect(childScope(scopeId('s0.1'), 2)).toBe('s0.1.2')
+describe('树：深度与层级', () => {
+  const nodes = [node('root'), node('a', 'root'), node('b', 'a')]
+
+  it('深度按父链推导', () => {
+    expect(depthOf(nodes, nodeId('root'))).toBe(0)
+    expect(depthOf(nodes, nodeId('a'))).toBe(1)
+    expect(depthOf(nodes, nodeId('b'))).toBe(2)
+  })
+
+  it('根节点的层级名为 root', () => {
+    expect(levelOf(nodes[0]!)).toBe('root')
+    expect(levelOf(nodes[1]!)).toBe('root')
+    expect(levelOf(nodes[2]!)).toBe('a')
+  })
+
+  it('父子成环时报错', () => {
+    const cyclic = [node('x', 'y'), node('y', 'x')]
+    expect(() => depthOf(cyclic, nodeId('x'))).toThrow(/成环/)
+  })
+
+  it('深度上限', () => {
+    expect(() => assertDepth(MAX_DEPTH)).not.toThrow()
+    expect(() => assertDepth(MAX_DEPTH + 1)).toThrow(GraphDepthError)
   })
 })
 
-describe('作用域解析（严格树）', () => {
-  const allocate = (parent: ScopeId) => childScope(parent, 9)
-
-  it('inherit 与兄弟同目录，只读回自身', () => {
-    const plan = planScope({ node: nodeId('web'), parentScope: ROOT_SCOPE, allocate })
-    expect(plan.writeScope).toBe('s0')
-    expect(plan.forks).toBe(false)
-    expect(plan.readScopes).toEqual([])
+describe('上下文包限额', () => {
+  it('文件数与字节数都受限', () => {
+    expect(() => assertPackSize([{ bytes: 1 }])).not.toThrow()
+    expect(() =>
+      assertPackSize(Array.from({ length: MAX_INBOX_FILES + 1 }, () => ({ bytes: 1 }))),
+    ).toThrow(PackOverflowError)
+    expect(() => assertPackSize([{ bytes: 1000 * 1024 }])).toThrow(/超限/)
   })
 
-  it('new 开子作用域，父变只读', () => {
-    const plan = planScope({
-      node: nodeId('digest'),
-      scope: 'new',
-      parentScope: ROOT_SCOPE,
-      allocate,
-    })
-    expect(plan.writeScope).toBe('s0.9')
-    expect(plan.forks).toBe(true)
-    expect(plan.readScopes).toEqual(['s0'])
-  })
-
-  it('reads 点名兄弟节点，不去重写自身作用域', () => {
-    const plan = planScope({
-      node: nodeId('merge'),
-      scope: 'new',
-      reads: [
-        { kind: 'node', node: nodeId('web') },
-        { kind: 'scope', id: ROOT_SCOPE },
-      ],
-      parentScope: ROOT_SCOPE,
-      allocate,
-    })
-    expect(plan.readNodes).toEqual(['web'])
-    expect(plan.readScopes).toEqual(['s0'])
-  })
-
-  it('隔代祖先不会被自动带入', () => {
-    const plan = planScope({
-      node: nodeId('deep'),
-      scope: 'new',
-      parentScope: scopeId('s0.1'),
-      allocate,
-    })
-    expect(plan.readScopes).toEqual(['s0.1'])
+  it('summary 必须存在且不超限', () => {
+    expect(() => assertSummary(nodeId('a'), null)).toThrow(SummaryMissingError)
+    expect(() => assertSummary(nodeId('a'), 100)).not.toThrow()
+    expect(() => assertSummary(nodeId('a'), 999_999)).toThrow(SummaryTooLargeError)
   })
 })
 

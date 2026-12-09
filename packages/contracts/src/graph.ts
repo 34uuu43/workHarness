@@ -1,17 +1,25 @@
 import type { Capability } from './capability.ts'
 import type { Budget } from './executor.ts'
 import type { GraphId, NodeId } from './ids.ts'
-import type { ReadRef, ScopeRef } from './scope.ts'
+import type { PackOrigin } from './packet.ts'
 
 /** 首版硬上限：超了拒跑，而不是硬撑到调度器崩塌。 */
 export const MAX_NODES = 50
+export const MAX_DEPTH = 4
 
 export class GraphSizeError extends Error {
   readonly code = 'graph-too-large'
-
   constructor(readonly nodes: number) {
     super(`图节点数 ${nodes} 超过上限 ${MAX_NODES}，请拆分为子图`)
     this.name = 'GraphSizeError'
+  }
+}
+
+export class GraphDepthError extends Error {
+  readonly code = 'graph-too-deep'
+  constructor(readonly depth: number) {
+    super(`图深度 ${depth} 超过上限 ${MAX_DEPTH}`)
+    this.name = 'GraphDepthError'
   }
 }
 
@@ -19,21 +27,44 @@ export function assertGraphSize(nodes: number): void {
   if (nodes > MAX_NODES) throw new GraphSizeError(nodes)
 }
 
+export function assertDepth(depth: number): void {
+  if (depth > MAX_DEPTH) throw new GraphDepthError(depth)
+}
+
 export interface ConcurrencyPolicy {
-  /** 同时运行的节点上限。 */
   readonly maxConcurrentNodes: number
-  /** 同一作用域内是否允许并行；重跑同一节点仍按冲突处理。 */
-  readonly perScope: 'serial' | 'parallel'
+  /** `share: level` 且同层时是否允许并行。 */
+  readonly sharedLevel: 'serial' | 'parallel'
 }
 
 /**
- * 产物契约。`path` 相对节点命名空间，最终落到 `<scope>/<nodeId>/<path>`。
+ * 节点契约。四段必填 —— 没契约的节点等于"你自己猜吧"。
  */
+export interface NodeContract {
+  /** 一句话目标。 */
+  readonly objective: string
+  /** 产出格式要求。 */
+  readonly format: string
+  /** 边界：不许做什么。 */
+  readonly boundaries: readonly string[]
+  /** 工具白名单；空数组 = 无工具。 */
+  readonly tools?: readonly string[]
+}
+
+/** 静态输入边：父节点声明给子节点什么。 */
+export interface InputSpec {
+  readonly from: PackOrigin
+  /** inbox 内的落点名，默认取源文件名。 */
+  readonly as?: string
+  readonly required?: boolean
+}
+
 export interface OutputSpec {
+  /** 相对 `out/` 的路径。 */
   readonly path: string
   readonly mediaType: string
-  readonly minBytes?: number
   readonly maxBytes?: number
+  readonly required?: boolean
 }
 
 export type Gate =
@@ -41,27 +72,30 @@ export type Gate =
   | { readonly kind: 'assert'; readonly command: string; readonly timeoutMs?: number }
   | { readonly kind: 'budget'; readonly tokens?: number; readonly wallMs?: number }
 
-export type OnFailure = 'abort' | 'keep-staging' | 'notify'
+export type OnFailure = 'abort' | 'keep-work' | 'notify'
 
 export type NodeKind = 'agent' | 'tool' | 'join'
 
 export interface Node {
   readonly id: NodeId
   readonly kind: NodeKind
-  /** 默认 inherit：与同一父下的兄弟共享作用域。 */
-  readonly scope?: ScopeRef
-  readonly reads?: readonly ReadRef[]
+  /** 树的父节点；根节点省略。深度由此推导，用于降权与共享区命名。 */
+  readonly parent?: NodeId
+  readonly contract: NodeContract
+  readonly inputs?: readonly InputSpec[]
+  /** 必须含 summary.md（由 lint 校验）。 */
+  readonly outputs: readonly OutputSpec[]
+  /** 显式加入本层共享区（默认纯隔离）。 */
+  readonly share?: 'level'
+  readonly needs?: readonly NodeId[]
+  readonly gate?: Gate
+  readonly budget?: Partial<Budget>
+  readonly retry?: { readonly max: number; readonly backoff: 'fixed' | 'exp' }
   /** agent 节点必填。 */
   readonly executor?: string
   readonly requires?: readonly Capability[]
-  readonly prompt?: string
   /** tool 节点必填。 */
   readonly tool?: string
-  readonly needs?: readonly NodeId[]
-  readonly gate?: Gate
-  readonly outputs?: readonly OutputSpec[]
-  readonly budget?: Partial<Budget>
-  readonly retry?: { readonly max: number; readonly backoff: 'fixed' | 'exp' }
 }
 
 export type Trigger =
@@ -84,4 +118,22 @@ export interface GraphDef {
   readonly nodes: readonly Node[]
   readonly onFailure: OnFailure
   readonly budget: Budget
+}
+
+export function depthOf(nodes: readonly Node[], id: NodeId): number {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  let depth = 0
+  let current = byId.get(id)
+  const seen = new Set<NodeId>()
+  while (current?.parent) {
+    if (seen.has(current.id)) throw new Error(`父子关系成环：${current.id}`)
+    seen.add(current.id)
+    depth += 1
+    current = byId.get(current.parent)
+  }
+  return depth
+}
+
+export function levelOf(node: Node): string {
+  return node.parent ?? 'root'
 }

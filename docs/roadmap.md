@@ -12,17 +12,19 @@
 - [x] kernel 能起一个空 Cordis 树并优雅退出；profile 装配可测
 - **验收**：CI 全绿；`pnpm harness doctor` 输出内核版本、可用执行器、锁定的 dsh 包清单；ADR-0001/0003 获批。
 
-## M1 作用域竖切（不绑定业务）
+## M1 上下文包竖切（不绑定业务）
 
-- [ ] 参考图 `graphs/_reference/`：`web` + `docs`（同层共享作用域并行）→ `digest`（scope: new + human 闸门）→ `publish`
-- [ ] `harness graph new <id>` 脚手架 + `harness graph lint`（含作用域与合并预演，不执行）
-- [ ] 作用域解析、staging 分配、`in/self` 与 `in/parent` 只读视图、成功后按 `<scope>/<nodeId>/` 合并
-- [ ] 作用域冻结与越界写拦截；硬上限 50 节点，超限拒跑并说明
-- [ ] `opencode-acp` 执行器：每节点新会话、cwd=staging、流式、取消、失败映射
+- [ ] 参考图 `graphs/_reference/`：`web` + `docs`（各自收包）→ `digest`（join + human 闸门）→ `publish`
+- [ ] `harness graph new <id>` 脚手架 + `harness graph lint`（契约必填、包超限、输入缺失、summary 契约、深度与节点上限）
+- [ ] 输入边物化：源文件复制进 `inbox/`，`pack.json` 记哈希，inbox 只读
+- [ ] `brief.md` 生成（目标/格式/边界/预算），cwd=`work`，产物只从 `out/` 收
+- [ ] `summary.md` 存在性与字节上限校验，缺了即节点失败
+- [ ] 深度降权（depth ≥2 关网、禁 push）与深度上限 4
 - [ ] node 状态机 + board（只追加）+ CAS 产物
-- [ ] 闸门前可中断、闸门后可恢复；`harness board` 按作用域聚合的最小视图
-- [ ] `harness run <graph>` / `harness resume <runId>` 全链路可用
-- **验收**：参考图连跑 3 次，同层两节点共享同一目录且产物各自落在 `<nodeId>/` 下互不覆盖；`digest` 看得到父作用域、看不到隔代与未声明兄弟；闸门中断后可恢复；board 一眼看出卡在哪；该 run 可原样回放。
+- [ ] 闸门前可中断、闸门后可恢复；`harness board` 按层聚合的最小视图
+- [ ] `harness run <graph>` / `harness resume <runId>` / `harness trace <runId> <node> --show pack` 可用
+- [ ] `share: level` 开关与冲突失败语义
+- **验收**：参考图连跑 3 次；`web` 的 cwd 内看不到 `docs` 的任何文件，`digest` 只看得到两份 inbox 摘要；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复；该 run 可原样回放。
 
 ## M1.5 分发与平台（可与 M1 并行）
 
@@ -36,7 +38,7 @@
 
 - [ ] DSL schema v1 + 校验 + 编译
 - [ ] 版本解析、`extends`、迁移文件校验
-- [ ] 回放回归器：fixtures → 新版本重跑 → 产物契约比对 → 报告
+- [ ] 回放回归器：fixtures → 新版本重跑（复用冻结 pack）→ 产物契约比对 → 报告
 - [ ] `harness graph diff v2 v3` 输出节点与作用域级差异
 - **验收**：把 M1 图从 v1 升到 v2（改一个 prompt 与产物字段），回放回归全绿；故意破坏 schema 时 CI 拦住。
 
@@ -76,8 +78,10 @@
 | ------------------------------ | ---- | ---- | ----------------------------------------------------------------- |
 | dsh rc 破坏性变更              | 高   | 中   | 精确锁版本；适配层吸震；契约测试 + 回放回归；ADR-0001 §3 边界规则 |
 | opencode ACP 协议变动          | 中   | 高   | 双通道（ACP + CLI）；协议版本探测；CI 跑真实 ACP                  |
-| 同层并发写冲突                 | 低   | 低   | 产物落 `<nodeId>/` 命名空间；仅重跑同一节点时按失败处理           |
-| 大图（>50 节点）压垮调度与观测 | 高   | 高   | 硬上限拒跑；并发上限；board 按作用域聚合；staging 回收            |
+| 契约写不好致节点"什么都不知道" | 高   | 高   | 契约四段必填、输入缺失 lint、trace 回看包                         |
+| 强制蒸馏丢细节                 | 中   | 中   | 需要细节时开取数节点；summary 上限可调                            |
+| `share: level` 引入兄弟污染    | 中   | 中   | 默认关闭；冲突即失败；必要时该层串行                              |
+| 大图（>50 节点）压垮调度与观测 | 高   | 高   | 硬上限拒跑；并发上限；board 按层聚合；work 回收                   |
 | 自研状态机失控                 | 中   | 高   | 契约先行、单测覆盖状态转移、>3k 行触发复核                        |
 | 节点爆炸导致 token 成本失控    | 高   | 中   | 节点级预算硬顶 + 全局日预算 + 成本报表                            |
 | 插件供应链投毒                 | 中   | 高   | 锁定 + 校验和 + 白名单 + 最小权限                                 |

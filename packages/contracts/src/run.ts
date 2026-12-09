@@ -1,11 +1,11 @@
 import type { Budget, StopReason, Usage } from './executor.ts'
-import type { GraphId, NodeId, RunId, ScopeId } from './ids.ts'
+import type { GraphId, NodeId, RunId } from './ids.ts'
 
 export interface Artifact {
   readonly sha256: string
   readonly bytes: number
   readonly mediaType: string
-  /** 相对作用域根：`<nodeId>/<path>`。 */
+  /** 相对 `out/`：`nodes/<nodeId>/out/<path>`。 */
   readonly path: string
   readonly nodeId: NodeId
 }
@@ -85,7 +85,6 @@ export function assertTransitionNode(from: NodeState, to: NodeState): void {
 
 export interface NodeRecord {
   readonly nodeId: NodeId
-  readonly scope: ScopeId
   readonly state: NodeState
   readonly attempts: number
   readonly startedAt?: number
