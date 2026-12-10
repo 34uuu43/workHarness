@@ -53,6 +53,7 @@ import {
 import { boot } from './app.ts'
 import { doctor } from './doctor.ts'
 import { checkFixtures, recordFixtures } from './fixtures.ts'
+import { regression } from './regression.ts'
 
 const program = new Command('harness').description('上下文包工作流执行器').version('0.0.0')
 
@@ -385,7 +386,7 @@ fixtures
 
 fixtures
   .command('check [refs...]')
-  .description('确定性核对 fixture：字节哈希、节点是否还在、输入边是否变了')
+  .description('离线核对 fixture：字节哈希、节点存活、输入边；有 error 退出码 1')
   .option('--json', '输出 JSON')
   .action((refs: string[], opts: { json?: boolean }) =>
     guard(async () => {
@@ -402,6 +403,73 @@ fixtures
       }
       if (findings.some((finding) => finding.level === 'error')) process.exitCode = 1
     })(),
+  )
+
+program
+  .command('regression <ref>')
+  .description('按 fixture 重放某版图（每个 fixture 一个节点、一个新 run），按产物契约判定')
+  .option('--data <dir>', '数据根目录')
+  .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
+  .option('--provider <file>', 'provider JSON 文件（name / baseURL / models）')
+  .option('--jobs <n>', '回归自己的池宽，默认 2', (value: string) => Number(value))
+  .option('--require-all', '图上每个静态节点都必须有 fixture，缺了算失败')
+  .option('--json', '输出 JSON')
+  .action(
+    (
+      ref: string,
+      opts: {
+        model?: string
+        provider?: string
+        jobs?: number
+        requireAll?: boolean
+        data?: string
+        json?: boolean
+      },
+    ) =>
+      guard(async () => {
+        const dataRoot = dataRootOf(opts.data)
+        const root = resolveHome().graphs
+        const model = opts.model ?? process.env['WH_MODEL']
+        if (model === undefined || model === '') {
+          throw new Error('回归要真模型：给 --model provider/model，或设 WH_MODEL')
+        }
+        checkModel(model)
+        const loaded = await loadProvider(opts.provider, model)
+
+        const report = await regression({
+          dataRoot,
+          graphsRoot: root,
+          ref,
+          ...(opts.jobs === undefined ? {} : { jobs: opts.jobs }),
+          ...(opts.requireAll === true ? { requireAll: true } : {}),
+          executor: () =>
+            new AcpExecutor({
+              model,
+              root: process.cwd(),
+              ...(loaded === null
+                ? {}
+                : { provider: loaded.provider, providerConfig: loaded.providerConfig }),
+            }),
+        })
+
+        if (opts.json === true) {
+          console.log(JSON.stringify(report, null, 2))
+        } else {
+          for (const note of report.notes) {
+            console.log(`  ${note.node.padEnd(32)} 提示  ${note.reason}  (${note.code})`)
+          }
+          for (const item of report.nodes) {
+            console.log(
+              `  ${item.node.padEnd(32)} ${item.verdict}${item.reason === '' ? '' : `  ${item.reason}`}`,
+            )
+          }
+          if (report.nodes.length === 0) console.log('  没有可跑的 fixture')
+          console.log(
+            `${report.ok ? '✓' : '✗'} regression ${report.id}@${report.version}  run ${report.runId}`,
+          )
+        }
+        if (!report.ok) process.exitCode = 1
+      })(),
   )
 
 /** 包装 action，异常统一落成退出码 1，不吐栈。 */

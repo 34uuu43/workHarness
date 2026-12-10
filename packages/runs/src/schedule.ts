@@ -7,6 +7,7 @@ import {
   canTransitionNode,
   MAX_CONCURRENT_SESSIONS,
   SUMMARY_MAX_BYTES,
+  type ContextPack,
   type Executor,
   type GraphDef,
   type Node,
@@ -77,6 +78,8 @@ export interface SchedulerOptions {
   readonly graphSha?: string
   readonly runtime: SpawnRuntime
   readonly executor: Executor
+  /** 回归重放：给节点就用这份冻结包，不再解析输入。 */
+  readonly frozen?: (node: NodeId) => ContextPack | undefined
 }
 
 /**
@@ -336,6 +339,7 @@ export class Scheduler {
           executor: node.kind === 'agent' ? this.options.executor.kind : 'host',
         })
         const budget = { ...this.options.graph.budget, ...node.budget }
+        const frozen = this.options.frozen?.(node.id)
         const { pack } = await materialize({
           dataRoot: this.options.dataRoot,
           runId: this.options.runId,
@@ -343,6 +347,7 @@ export class Scheduler {
           depth: this.#depth(node.id),
           budget,
           resolve: ledgerResolver(this.options.runtime.ledger),
+          ...(frozen === undefined ? {} : { frozen }),
         })
         await this.options.runtime.board({
           kind: 'pack-frozen',

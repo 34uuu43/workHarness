@@ -105,9 +105,10 @@ changes:
 - 产物清单只作记录与人工对照，**不参与判定** —— 回归跑的是新契约，拿旧清单比就会把"故意改了 maxBytes"也算成错。
 - **确定性检查**：`harness fixtures check` 只做不需要模型的活 —— 字节哈希与 `pack.json` 对账、fixture 节点是否还在目标版、fixture 记的输入边与目标版是否一致（不一致即 `fixture-stale`，因为输入变了就该重录；契约变化**不**算 stale，那正是回归要测的）。
 - **执行**：`harness regression <id>@<N>` 一个 run、每个 fixture 一个节点、`SchedulerOptions.frozen` 把冻结包塞进 `materialize`，收产物复用 `commitOutputs`，所以缺产物、超 `maxBytes`、缺 summary、多出文件与运行期同一套判定。
-- **比对的是契约满足，不是文字相等**：路径齐不齐、字节上限、summary 非空、多余文件、`stopReason`、token 用量；只有 fixture 显式写了 `must_contain` 才查关键词。文字退化会漏，写在已知洞。
+- **比对的是契约满足，不是文字相等**：路径齐不齐、字节上限、summary 非空、多余文件、节点终态、token 用量；只有 fixture 显式写了 `must_contain` 才查关键词。文字退化会漏，写在已知洞。
 - 报告逐节点给 verdict（`pass` / `drift` / `fail`）与原因，`--json` 给机器；任一非 `pass` 退出码 1。`--jobs <n>` 定回归自己的池宽，默认 2。
-- 无 fixture 的节点、被 fixture 指着但已删除的节点，分别报 `fixture-missing`（warn）、`fixture-orphan`（warn）；`--require-all` 把缺 fixture 抬成失败。
+- 无 fixture 的节点、被 fixture 指着但已删除的节点，分别报 `fixture-missing`（warn）、`fixture-orphan`（warn）；inbox 字节缺失或与登记表不符的 fixture 报 `fixture-bad`（warn）并跳过该节点，不拖累其它节点。这些都只进 `notes`，不改 verdict；`--require-all` 把缺 fixture 抬成失败。
+- 人工闸门在回归里自动放行，否则无人值守会挂住；闸门节点照样按契约判定。
 - 回归每次都是**新 run**，board/`trace` 照常可查，不另设存储。
 
 ### 3.7 CI 接线

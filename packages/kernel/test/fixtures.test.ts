@@ -4,107 +4,20 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { NodeId, RunId } from '@wh/contracts'
-import { compileFile, graphPath } from '@wh/graph'
-import {
-  Cas,
-  appendBoard,
-  casRoot,
-  manifestHash,
-  nodeDir,
-  outDir,
-  planPack,
-  writePack,
-} from '@wh/runs'
+import { graphPath } from '@wh/graph'
+import { appendBoard } from '@wh/runs'
 import { checkFixtures, fixtureDir, recordFixtures } from '../src/fixtures.ts'
+import { GRAPH, fakeRun } from './graph-run.ts'
 
 let root = ''
 let graphs = ''
 let data = ''
 
-const GRAPH = (version: number, extra = ''): string => `
-id: demo
-version: ${version}
-schemaVersion: 1
-title: 演示
-trigger:
-  kind: manual
-concurrency:
-  maxConcurrentSessions: 1
-  sharedLevel: serial
-onFailure: abort
-inputs:
-  - name: note
-    required: false
-budget:
-  tokens: 1000
-  wallMs: 1000
-  diskBytes: 100000
-nodes:
-  - id: root
-    kind: agent
-    executor: opencode-acp
-    inputs:
-      - from:
-          kind: graph
-          name: note
-        as: note.md
-    outputs:
-      - path: summary.md
-        mediaType: text/markdown
-    contract:
-      objective: 写
-      format: markdown
-      boundaries: [别编]
-${extra}`
-
 const RUN = 'run-1' as RunId
 
-/** 造一场跑完的 run：CAS 里放输入与 summary，节点目录放 pack.json，board 放事件。 */
-async function fakeRun(nodeText: string, summary = '结论：完成'): Promise<void> {
-  const file = graphPath(graphs, 'demo', 1)
-  await writeFile(file, nodeText, 'utf8')
-  const graph = await compileFile(file, graphs)
-  const node = graph.nodes[0]!
-  const cas = new Cas(casRoot(data))
-  const note = await cas.put(Buffer.from('输入正文', 'utf8'))
-  const pack = await planPack({
-    node,
-    depth: 0,
-    resolve: async () => note,
-    now: 1,
-  })
-  const dir = nodeDir(data, RUN, node.id)
-  await mkdir(outDir(data, RUN, node.id), { recursive: true })
-  await writePack(dir, pack)
-  const bytes = Buffer.from(summary, 'utf8')
-  await writeFile(join(outDir(data, RUN, node.id), 'summary.md'), bytes)
-  const committed = await cas.put(bytes)
-
-  await appendBoard(data, RUN, {
-    kind: 'run-start',
-    graph: { id: 'demo' as never, version: 1 },
-    title: '演示',
-  })
-  await appendBoard(data, RUN, {
-    kind: 'pack-frozen',
-    node: node.id,
-    manifestSha: pack.manifestSha,
-    detail: '',
-  })
-  await appendBoard(data, RUN, {
-    kind: 'node-done',
-    node: node.id,
-    outputs: [
-      {
-        path: 'summary.md',
-        mediaType: 'text/markdown',
-        sha256: committed.sha256,
-        size: bytes.length,
-      },
-    ],
-  })
-  expect(manifestHash(pack.entries)).toBe(pack.manifestSha)
-}
+const demo = (version: number, extra = ''): string => GRAPH('demo', version, extra)
+const make = (nodeText: string, summary?: string): Promise<void> =>
+  fakeRun(graphs, data, RUN, 'demo', nodeText, summary)
 
 function cli(...args: string[]) {
   const result = spawnSync(
@@ -130,7 +43,7 @@ afterAll(async () => {
 describe('fixtures record', () => {
   it('录下输入、pack、summary 与登记表', async () => {
     await rm(join(graphs, 'demo', 'fixtures'), { recursive: true, force: true })
-    await fakeRun(GRAPH(1), '结论：完成，附注')
+    await make(demo(1), '结论：完成，附注')
 
     const results = await recordFixtures({
       dataRoot: data,
@@ -179,10 +92,7 @@ describe('fixtures record', () => {
   })
 
   it('没跑完的节点拒录', async () => {
-    await fakeRun(
-      GRAPH(1).replace('        mediaType: text/markdown\n', '        mediaType: text/markdown\n'),
-      'x',
-    )
+    await make(demo(1), 'x')
     await expect(
       recordFixtures({
         dataRoot: data,
@@ -195,7 +105,7 @@ describe('fixtures record', () => {
   })
 
   it('动态节点拒录', async () => {
-    await fakeRun(GRAPH(1), 'x')
+    await make(demo(1), 'x')
     // 运行期 spawn 出来的子节点只在 board 里有，graph 文件永远写不出 `/`。
     await appendBoard(data, RUN, {
       kind: 'node-done',
@@ -214,7 +124,7 @@ describe('fixtures record', () => {
   })
 
   it('CLI 能录', async () => {
-    await fakeRun(GRAPH(1), '结论：完成')
+    await make(demo(1), '结论：完成')
     const run = cli('record', RUN, '--node', 'root', '--force', '--data', data)
     expect(run.code, run.out).toBe(0)
     expect(run.out).toContain('录下 root')
@@ -223,7 +133,7 @@ describe('fixtures record', () => {
 
 describe('fixtures check', () => {
   it('录完就干净', async () => {
-    await fakeRun(GRAPH(1), '结论：完成')
+    await make(demo(1), '结论：完成')
     await recordFixtures({
       dataRoot: data,
       graphsRoot: graphs,
@@ -253,7 +163,7 @@ describe('fixtures check', () => {
   })
 
   it('输入边变了报 fixture-stale', async () => {
-    const v2 = `${GRAPH(2).replace('as: note.md', 'as: other.md')}`
+    const v2 = demo(2).replace('as: note.md', 'as: other.md')
     const staled = v2.replace(/nodes:\n[\s\S]*$/, `${v2.slice(v2.indexOf('nodes:'))}`)
     await writeFile(graphPath(graphs, 'demo', 2), staled, 'utf8')
     await writeFile(
@@ -268,8 +178,8 @@ describe('fixtures check', () => {
   })
 
   it('节点没了报 fixture-orphan', async () => {
-    await fakeRun(GRAPH(1), '结论：完成')
-    const v3 = GRAPH(3).replace('id: root', 'id: other').replace('as: note.md', 'as: other.md')
+    await make(demo(1), '结论：完成')
+    const v3 = demo(3).replace('id: root', 'id: other').replace('as: note.md', 'as: other.md')
     await writeFile(graphPath(graphs, 'demo', 3), v3, 'utf8')
     await writeFile(
       graphPath(graphs, 'demo', 3).replace('v3.yaml', 'v3.migration.yaml'),
@@ -291,7 +201,7 @@ describe('fixtures check', () => {
   })
 
   it('must_contain 不满足报错', async () => {
-    await fakeRun(GRAPH(1), '结论：完成')
+    await make(demo(1), '结论：完成')
     await recordFixtures({
       dataRoot: data,
       graphsRoot: graphs,
@@ -321,11 +231,7 @@ describe('fixtures check', () => {
 
   it('没有 fixture 的图不报', async () => {
     await mkdir(join(graphs, 'empty'), { recursive: true })
-    await writeFile(
-      graphPath(graphs, 'empty', 1),
-      GRAPH(1).replace('id: demo', 'id: empty'),
-      'utf8',
-    )
+    await writeFile(graphPath(graphs, 'empty', 1), demo(1).replace('id: demo', 'id: empty'), 'utf8')
     const result = await checkFixtures(graphs, ['empty'])
     expect(result.checked).toBe(0)
     expect(result.findings).toEqual([])
