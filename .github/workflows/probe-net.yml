@@ -1,13 +1,13 @@
 name: probe-net
 
-# 手工诊断：当前环境能不能连到 provider。默认探内网地址，可用 url 覆盖。
+# 手工诊断：当前环境能不能连到 provider。
+# 地址不写进仓库（内网私有网段、个人自用实例），派发时用 -f url=... 现给。
 on:
   workflow_dispatch:
     inputs:
       url:
-        description: provider 根地址
-        required: false
-        default: http://10.20.1.12:8000
+        description: provider 根地址（到端口为止，不含 /v1）
+        required: true
 
 jobs:
   probe:

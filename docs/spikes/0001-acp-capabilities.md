@@ -1,7 +1,7 @@
 # Spike-0001：opencode ACP 实测结论
 
 - 日期：2026-12-09
-- 版本：`opencode-ai@1.18.31`（win32-x64），模型走本机 vLLM（`http://10.20.1.12:8000/v1`）
+- 版本：`opencode-ai@1.18.31`（win32-x64），模型走本机 vLLM（OpenAI 兼容端点，`http://<内网地址>:<端口>/v1`）
 - 方式：裸 JSON-RPC 客户端直连 `opencode acp --pure`，不装 SDK
 - 目的：验证 ADR-0001/0002/0004 里那些"纸面假设"到底成不成立
 
