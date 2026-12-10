@@ -43,9 +43,8 @@ jobs:
       - name: 装配冒烟
         run: pnpm exec tsx packages/kernel/src/cli.ts boot
 
-  # 出件。tag 上真出；PR 上只跑一遍确认打包脚本没坏（自检会真跑 doctor）。
+  # 出件。PR 上也跑（验脚本，不发布）；tag 上真出，由 release 汇总。
   package:
-    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
