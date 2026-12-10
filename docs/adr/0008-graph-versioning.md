@@ -119,17 +119,17 @@ changes:
 - `scripts/graph-gate-check.mjs` 把 `graphs/` 复制到临时目录，塞一个未知字段、再删一条迁移条目，断言 lint 非零退出 —— 让"CI 拦得住"是被证明的，不是承诺。
 - 真模型步骤缺 `WH_PROVIDER_JSON` / `WH_MODEL`（fork PR、dependabot）时降级为只跑确定性部分并 `::warning::`，不红。
 
-已知前提：**runner 必须连得到 provider**。`10.20.1.12` 是私有地址（RFC1918），托管 runner 没有到内网的路由。
+已知前提：**runner 必须连得到 provider**。provider 是自建实例，跑在私有网段（RFC1918），托管 runner 没有到内网的路由。**具体地址不进仓库**，只活在 secret 里。
 
-实测（2026-12-10，`ubuntu-latest`，`workflow_dispatch` 跑 `.github/workflows/probe-net.yml`）：`tcp 8000 不通`、`curl: (28) Connection timed out after 8002 milliseconds`、`http=000`。同一地址从本机 LAN 侧 `curl` 是 `http=200` —— 所以"本机能连通"证明不了 CI 能连通。
+实测（2026-12-10，`ubuntu-latest`，`workflow_dispatch` 跑 `.github/workflows/probe-net.yml`）：`tcp 不通`、`curl: (28) Connection timed out after 8002 milliseconds`、`http=000`。同一地址从本机 LAN 侧 `curl` 是 `http=200` —— 所以"本机能连通"证明不了 CI 能连通。
 
 三条路，按推荐序：
 
 1. **自托管 runner（推荐）**：在内网一台机（本机即可）装 `actions-runner`，回归 job `runs-on: self-hosted`。既通内网，又不用把 provider 暴露到公网；代价是那台机要开着，且公开仓库的 fork PR 需人工放行才跑。
-2. **公网隧道**：`cloudflared tunnel --url http://10.20.1.12:8000` 之类换个临时域名，把域名写进 secret。快，但隧道重启就换域名，要跟着改 secret，且等于把内网模型开到公网（记得加 key）。
+2. **公网隧道**：`cloudflared tunnel --url http://<内网地址>:<端口>` 之类换个临时域名，把域名写进 secret。快，但隧道重启就换域名，要跟着改 secret，且等于把内网模型开到公网（记得加 key）。
 3. **换公网端点**：另配一个公网可达的 provider，key 进 secret。
 
-`WH_PROVIDER_JSON` 是 secret（含 key），`WH_MODEL` 是变量。上线前先用探针确认，别靠推断。
+`WH_PROVIDER_JSON` 是 secret（provider JSON 原文，含 key 与 `baseURL`），`WH_MODEL` 是变量。上线前先用探针确认，别靠推断：`gh workflow run probe-net.yml -f url=http://<内网地址>:<端口>`。
 
 ## 4. 非目标
 

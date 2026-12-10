@@ -51,11 +51,17 @@ gh api -X DELETE repos/34uuu43/workHarness/rulesets/<id>
 
 - `WH_PROVIDER_JSON`（**secret**，provider JSON 原文，含 key）与 `WH_MODEL`（**variable**）是前提。
 - 缺这两个（fork PR、dependabot）时降级为只跑确定性部分（lint、diff、迁移对账、fixture 哈希），并打 `::warning::`，不红。
-- 内网 `10.20.1.12:8000` 托管 runner 连不上，见下节。
+- provider 在自己内网（RFC1918 私有地址），托管 runner 连不上，见下节。
 - 确定性守关还得靠 `scripts/graph-gate-check.mjs`：临时目录里塞未知字段、删迁移条目，断言 lint 非零退出 —— 门会不会拦，是被验过的。
 
 ### runner 得先能到 provider
 
-`10.20.1.12` 是私有地址（RFC1918），**托管 runner 到不了**。2026-12-10 用 `.github/workflows/probe-net.yml` 在 `ubuntu-latest` 实测：`tcp 8000 不通`、`curl: (28) Connection timed out after 8002 milliseconds`、`http=000`；同一地址本机 `curl` 是 `http=200` —— 本机能连通 ≠ CI 能连通。
+本项目的 provider 是自建、跑在内网私有网段（`10/8`、`172.16/12`、`192.168/16` 之一），**托管 runner 到不了**。2026-12-10 用 `.github/workflows/probe-net.yml` 在 `ubuntu-latest` 实测：`tcp 不通`、`curl: (28) Connection timed out after 8002 milliseconds`、`http=000`；同一地址本机 `curl` 是 `http=200` —— 本机能连通 ≠ CI 能连通。
+
+**仓库里不写具体地址**（它只是个人自用实例，换环境就变）。地址只存在于 `WH_PROVIDER_JSON` secret 的 `baseURL` 字段里，探针也在派发时现给：
+
+```powershell
+gh workflow run probe-net.yml -f url=http://<内网地址>:<端口>
+```
 
 按推荐序（理由见 ADR-0008 §3.7）：自托管 runner → 公网隧道 → 换公网端点。接回归前先 `gh workflow run probe-net.yml` 验一次，别靠推断。
