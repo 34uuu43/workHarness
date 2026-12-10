@@ -52,6 +52,7 @@ import {
 } from '@wh/runs'
 import { boot } from './app.ts'
 import { doctor } from './doctor.ts'
+import { checkFixtures, recordFixtures } from './fixtures.ts'
 
 const program = new Command('harness').description('上下文包工作流执行器').version('0.0.0')
 
@@ -338,6 +339,70 @@ graph
       process.exitCode = 1
     }
   })
+
+const fixtures = program.command('fixtures').description('回归 fixture：从真跑录制、离线核对')
+
+fixtures
+  .command('record <runId>')
+  .description('从一场跑完的 run 里把节点输入与摘要冻成 fixture（只收静态节点）')
+  .option(
+    '--node <id>',
+    '要录的节点，可重复',
+    (value: string, prev: string[]) => [...prev, value],
+    [],
+  )
+  .option(
+    '--must-contain <text>',
+    'summary 必须包含的关键词，可重复',
+    (value: string, prev: string[]) => [...prev, value],
+    [],
+  )
+  .option('--force', '已有 fixture 也覆盖')
+  .option('--data <dir>', '数据根目录')
+  .action(
+    (
+      runId: string,
+      opts: { node: string[]; mustContain: string[]; force?: boolean; data?: string },
+    ) =>
+      guard(async () => {
+        const results = await recordFixtures({
+          dataRoot: dataRootOf(opts.data),
+          graphsRoot: resolveHome().graphs,
+          runId: runId as RunId,
+          nodes: opts.node as NodeId[],
+          ...(opts.mustContain === undefined || opts.mustContain.length === 0
+            ? {}
+            : { mustContain: opts.mustContain }),
+          ...(opts.force === true ? { force: true } : {}),
+        })
+        for (const result of results) {
+          console.log(
+            `录下 ${result.node} → ${result.dir}（${result.files} 个输入 / ${result.bytes} 字节）`,
+          )
+        }
+      })(),
+  )
+
+fixtures
+  .command('check [refs...]')
+  .description('确定性核对 fixture：字节哈希、节点是否还在、输入边是否变了')
+  .option('--json', '输出 JSON')
+  .action((refs: string[], opts: { json?: boolean }) =>
+    guard(async () => {
+      const { checked, findings } = await checkFixtures(resolveHome().graphs, refs)
+      if (opts.json === true) {
+        console.log(JSON.stringify({ checked, findings }, null, 2))
+      } else {
+        for (const finding of findings) {
+          console.log(
+            `${finding.file}  ${finding.level === 'error' ? '错误' : '警告'}  ${finding.message}  (${finding.code})`,
+          )
+        }
+        console.log(`${checked} 份 fixture，${findings.length} 处问题`)
+      }
+      if (findings.some((finding) => finding.level === 'error')) process.exitCode = 1
+    })(),
+  )
 
 /** 包装 action，异常统一落成退出码 1，不吐栈。 */
 const guard = (fn: () => Promise<void>) => async (): Promise<void> => {

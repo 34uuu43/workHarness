@@ -68,6 +68,8 @@ finding 指回真正的来源文件：父版字段的问题落在父版那一行
 
 `graph diff <a> <b>` 固定三层：图级（`trigger`、`concurrency`、`budget`、`onFailure`、`inputs`、`title`、`description`）、节点增删（`node-add` / `node-remove`）、节点内（契约归 `prompt`、输入边归 `input`/`edge`、产物归 `output`，其余按字段归类）。空差异退出码 0，有差异 1。
 
+节点删除的路径是 `nodes[<下标>]`，节点新增是 `nodes[<下标>].id` —— 同一位置又删又加（改名）时两条路径不会撞，迁移文件能把两笔都记下。
+
 `--json` 的 `items[].path` 就是迁移文件要写的规范化路径，迁移校验与这里共用同一个引擎，不会各说各话。键序不参与判等。
 
 ### 迁移文件
@@ -89,6 +91,23 @@ changes:
 `path` 用 `graph diff --json` 的规范化路径。diff 出的每条必须被一条且仅一条条目覆盖（`migration-uncovered`），多写没变的路径报 `migration-extra`，重复报 `migration-duplicate`。`kind` 必须是 diff 的分类之一且与实际情况一致（`migration-kind-mismatch`），`reason` 不能空。节点增删各自成条，`node-remove` 不能拿字段条目代替。
 
 `version` 与 `extends` 每版都跟着变，不必单独写条目。
+
+### fixture
+
+回归 fixture 存在 `graphs/<id>/fixtures/<节点>/`（节点 id 里的 `/` 写 `__`），从真跑里录，用来在原契约下重放。录与查都不碰模型：
+
+```bash
+harness fixtures record <runId> --node web --data data   # 录输入字节、pack、summary
+harness fixtures record <runId> --node web --must-contain 结论   # 顺带钉关键词
+harness fixtures check                                   # 全量确定性核对
+harness fixtures check alpha@2                           # 只查某版
+```
+
+`fixture.yaml` 记 `from`（run / 节点 / 版本 / 图哈希）、输入边、产物清单与可选 `must_contain`。`record` 只收静态节点（运行期 spawn 的 id 每次都变），单节点沿用 256 KB / 24 文件上限，已存在要 `--force`。
+
+`check` 只做不需要模型的活：inbox 字节与 `pack.json` 对账、节点是否还在目标版、输入边是否与目标版一致、summary 是否还在且含关键词。码：`fixture-bad`（登记表或字节坏了）、`fixture-must-contain`、`fixture-stale`（输入变了，warn）、`fixture-orphan`（节点没了，warn）。有 error 退出码 1。
+
+产物清单只作记录，**不参与判定**：回归跑的是新契约，拿旧清单比会把"故意改了 `maxBytes`"也算成错。
 
 ## 字段表就是规则源
 

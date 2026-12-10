@@ -184,7 +184,8 @@ export function diffGraphs(before: GraphDef, after: GraphDef): DiffItem[] {
   }
   for (const [index, id] of afterIds.entries()) {
     if (beforeIds.includes(id)) continue
-    out.push({ layer: 'node', path: `nodes[${index}]`, kind: 'node-add', node: id })
+    // 加节点用 `.id` 收尾：同一位置又删又加（改名）时两条路径不会撞。
+    out.push({ layer: 'node', path: `nodes[${index}].id`, kind: 'node-add', node: id })
   }
 
   for (const [index, node] of before.nodes.entries()) {
