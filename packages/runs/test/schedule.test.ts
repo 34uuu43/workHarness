@@ -197,9 +197,9 @@ const waitAbort = (signal: AbortSignal): Promise<void> => {
 }
 
 /** 机器慢，等条件而不是死等固定毫秒。 */
-async function until(check: () => boolean, timeoutMs = 10_000): Promise<void> {
+async function until(check: () => boolean | Promise<boolean>, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() > deadline) throw new Error('等待超时')
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
@@ -304,6 +304,10 @@ describe('闸门', () => {
     )
     const done = h.scheduler.start()
     await until(() => h.scheduler.state(nodeId('root')) === 'awaiting-approval')
+    // `#move` 先于 board 落盘，等事件本身，不等状态。
+    await until(async () =>
+      (await kinds(h.dataRoot)).some((event) => event.kind === 'node-awaiting'),
+    )
     expect((await kinds(h.dataRoot)).some((event) => event.kind === 'node-awaiting')).toBe(true)
 
     await h.scheduler.approve(nodeId('root'))
