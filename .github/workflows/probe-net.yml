@@ -53,8 +53,17 @@ jobs:
           curl -sS -m 15 -o /dev/null -w 'http=%{http_code}\n' \
             -H "Authorization: Bearer $KEY" "$BASE/models" || echo "curl 失败：$?"
           echo "--- /chat/completions"
-          curl -sS -m 120 -w '\nhttp=%{http_code}\n' \
+          body="$RUNNER_TEMP/body.json"
+          code=$(curl -sS -m 90 -o "$body" -w '%{http_code}' \
             -H 'Content-Type: application/json' \
             -H "Authorization: Bearer $KEY" \
             -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"只回两个字：通了\"}],\"max_tokens\":16}" \
-            "$BASE/chat/completions" || echo "curl 失败：$?"
+            "$BASE/chat/completions" || echo 000)
+          echo "http=$code"
+          head -c 600 "$body" 2>/dev/null || true
+          echo
+          if [ "$code" != "200" ]; then
+            echo "::error::模型叫不起来（http=$code）。托管 runner 连不进内网就换自托管 runner / 隧道 / 公网端点，见 docs/ci/README.md。"
+            exit 1
+          fi
+          echo "通。"
