@@ -43,6 +43,8 @@ harness graph lint                    # 检查 graphs/ 下全部
 harness graph lint some/v1.yaml       # 检查单文件
 harness graph lint alpha@2            # 检查某一版（不给版本取最高版并说出来）
 harness graph lint --json             # 给 CI 消费
+harness graph diff alpha@1 alpha@2    # 三层比对，有差异退出码 1
+harness graph diff alpha@1 alpha@2 --json  # 迁移对账吃这份条目
 harness graph check alpha             # 可编译即打印节点树
 harness graph show alpha              # 打印合并结果，每段标出来源文件与行号
 harness graph show alpha --json       # 机器读的来源表
@@ -58,6 +60,12 @@ harness graph schema                  # 打印字段表（markdown）；--json �
 `extends` 按 key 深合并，数组整体替换；`nodes` 按 `id` 合并，子版只写要改的节点。要删父版节点就写一条 `- id: x` 加 `removed: true`，这时只认 `id`。合并后的图会把全部规则重跑一遍，所以 `needs`、深度、规模都按合成结果算。
 
 finding 指回真正的来源文件：父版字段的问题落在父版那一行，子版自己的落在子版。`graph show` 把同样的来源表打给人看，别对着一处行号猜是谁写的。
+
+### diff
+
+`graph diff <a> <b>` 固定三层：图级（`trigger`、`concurrency`、`budget`、`onFailure`、`inputs`、`title`、`description`）、节点增删（`node-add` / `node-remove`）、节点内（契约归 `prompt`、输入边归 `input`/`edge`、产物归 `output`，其余按字段归类）。空差异退出码 0，有差异 1。
+
+`--json` 的 `items[].path` 就是迁移文件要写的规范化路径，迁移校验与这里共用同一个引擎，不会各说各话。键序不参与判等。
 
 ## 字段表就是规则源
 

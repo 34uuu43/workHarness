@@ -5,6 +5,7 @@ import { loadGraph } from './load.ts'
 import { formatReport } from './format.ts'
 import { asRecord, asString, type Finding, type LintResult } from './types.ts'
 
+export * from './diff.ts'
 export * from './format.ts'
 export * from './load.ts'
 export * from './locate.ts'
