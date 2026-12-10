@@ -5,7 +5,12 @@ import { boardPath } from './layout.ts'
 import type { CommittedOutput } from './commit.ts'
 
 export type BoardEvent =
-  | { readonly kind: 'run-start'; readonly graph: GraphRef; readonly title: string }
+  | {
+      readonly kind: 'run-start'
+      readonly graph: GraphRef
+      readonly title: string
+      readonly graphSha?: string
+    }
   | {
       readonly kind: 'node-requested'
       readonly spawner: NodeId

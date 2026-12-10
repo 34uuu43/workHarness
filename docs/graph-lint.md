@@ -5,28 +5,31 @@
 
 ## 规则
 
-| 域          | code                                                                                                                                                                   | 级别  | 拦什么                                                    |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------------------- |
-| `shape`     | `unknown-field`                                                                                                                                                        | error | 拼错字段名，嵌套层也查。宁可报错不静默丢字段              |
-| `schema`    | `bad-type` / `bad-enum`                                                                                                                                                | error | 字段类型或取值不在表里（表见 `docs/graph-schema.md`）     |
-| `schema`    | `bad-schema`                                                                                                                                                           | error | `schemaVersion` 高于本程序，或缺对应迁移器                |
-| `structure` | `missing-field` / `not-object` / `bad-version` / `bad-on-failure` / `bad-budget`                                                                                       | error | 图头字段缺失或类型错                                      |
-| `structure` | `bad-id` / `dup-id` / `bad-kind` / `bad-parent` / `self-parent` / `unknown-parent` / `cycle`                                                                           | error | 节点 id 与父子关系坏                                      |
-| `structure` | `too-deep`                                                                                                                                                             | error | 超过深度 4                                                |
-| `structure` | `bad-trigger` / `empty-trigger` / `bad-concurrency` / `bad-input` / `dup-input`                                                                                        | error | 触发器、并发、图级入参非法                                |
-| `structure` | `no-nodes` / `too-many-nodes`                                                                                                                                          | error | 空图 / 静态节点已超 500                                   |
-| `structure` | `node-budget-tight`                                                                                                                                                    | warn  | 静态节点超 100，审阅开始变贵                              |
-| `structure` | `session-budget-high`                                                                                                                                                  | warn  | 并发会话超本机默认 4                                      |
-| `structure` | `bad-need` / `unknown-need` / `self-need` / `need-parent`                                                                                                              | error | needs 类型错、指向不存在、指向自己、漏直系父              |
-| `contract`  | `required`+`missing-contract` / `empty-field` / `empty-boundaries` / `empty-boundary` / `bad-tools` / `bad-tool`                                                       | error | 契约四段缺失或工具非法                                    |
-| `contract`  | `output`+`no-outputs` / `bad-output` / `bad-path` / `dup-path` / `bad-media-type` / `bad-max-bytes` / `no-summary`                                                     | error | 产物缺失、路径逃出 out/、没有 summary.md                  |
-| `contract`  | `budget`+`bad-budget` / `retry`+`bad-retry`                                                                                                                            | error | 节点预算、重试非法                                        |
-| `edge`      | `node`+`no-executor` / `no-tool` / `bad-gate` / `bad-share`                                                                                                            | error | 节点缺执行器或工具、闸门或共享档非法                      |
-| `edge`      | `input`+`no-from` / `bad-from-kind` / `unknown-graph-input` / `unknown-node` / `no-path` / `undeclared-path` / `not-needed` / `bad-alias` / `bad-inputs` / `bad-input` | error | 输入边指向不存在或没声明的东西，或没在 needs 点名         |
-| `edge`      | `join`+`join-too-few`                                                                                                                                                  | error | join 少于两条节点输入                                     |
-| `pack`      | `alias`+`alias-collision` / `size`+`too-many-files` / `size`+`too-many-bytes`                                                                                          | error | 落点重名（含按源名推导出来的重名）、包超 24 文件或 256 KB |
-| `pack`      | `alias-derived`                                                                                                                                                        | warn  | 多条输入没写 `as`，静态期无法查冲突                       |
-| `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                | warn  | 正文提到没递进来，或递进来正文没提                        |
+| 域          | code                                                                                                                                                                   | 级别  | 拦什么                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------ |
+| `shape`     | `unknown-field`                                                                                                                                                        | error | 拼错字段名，嵌套层也查。宁可报错不静默丢字段                 |
+| `schema`    | `bad-type` / `bad-enum`                                                                                                                                                | error | 字段类型或取值不在表里（表见 `docs/graph-schema.md`）        |
+| `schema`    | `bad-schema`                                                                                                                                                           | error | `schemaVersion` 高于本程序，或缺对应迁移器                   |
+| `structure` | `missing-field` / `not-object` / `bad-version` / `bad-on-failure` / `bad-budget`                                                                                       | error | 图头字段缺失或类型错                                         |
+| `structure` | `bad-id` / `dup-id` / `bad-kind` / `bad-parent` / `self-parent` / `unknown-parent` / `cycle`                                                                           | error | 节点 id 与父子关系坏                                         |
+| `structure` | `too-deep`                                                                                                                                                             | error | 超过深度 4                                                   |
+| `structure` | `bad-trigger` / `empty-trigger` / `bad-concurrency` / `bad-input` / `dup-input`                                                                                        | error | 触发器、并发、图级入参非法                                   |
+| `structure` | `no-nodes` / `too-many-nodes`                                                                                                                                          | error | 空图 / 静态节点已超 500                                      |
+| `structure` | `node-budget-tight`                                                                                                                                                    | warn  | 静态节点超 100，审阅开始变贵                                 |
+| `structure` | `session-budget-high`                                                                                                                                                  | warn  | 并发会话超本机默认 4                                         |
+| `structure` | `bad-need` / `unknown-need` / `self-need` / `need-parent`                                                                                                              | error | needs 类型错、指向不存在、指向自己、漏直系父                 |
+| `contract`  | `required`+`missing-contract` / `empty-field` / `empty-boundaries` / `empty-boundary` / `bad-tools` / `bad-tool`                                                       | error | 契约四段缺失或工具非法                                       |
+| `contract`  | `output`+`no-outputs` / `bad-output` / `bad-path` / `dup-path` / `bad-media-type` / `bad-max-bytes` / `no-summary`                                                     | error | 产物缺失、路径逃出 out/、没有 summary.md                     |
+| `contract`  | `budget`+`bad-budget` / `retry`+`bad-retry`                                                                                                                            | error | 节点预算、重试非法                                           |
+| `edge`      | `node`+`no-executor` / `no-tool` / `bad-gate` / `bad-share`                                                                                                            | error | 节点缺执行器或工具、闸门或共享档非法                         |
+| `edge`      | `input`+`no-from` / `bad-from-kind` / `unknown-graph-input` / `unknown-node` / `no-path` / `undeclared-path` / `not-needed` / `bad-alias` / `bad-inputs` / `bad-input` | error | 输入边指向不存在或没声明的东西，或没在 needs 点名            |
+| `edge`      | `join`+`join-too-few`                                                                                                                                                  | error | join 少于两条节点输入                                        |
+| `pack`      | `alias`+`alias-collision` / `size`+`too-many-files` / `size`+`too-many-bytes`                                                                                          | error | 落点重名（含按源名推导出来的重名）、包超 24 文件或 256 KB    |
+| `pack`      | `alias-derived`                                                                                                                                                        | warn  | 多条输入没写 `as`，静态期无法查冲突                          |
+| `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                | warn  | 正文提到没递进来，或递进来正文没提                           |
+| `version`   | `extends`+`bad-extends` / `extends-version` / `extends-missing` / `extends-id-mismatch` / `extends-pin-drift` / `extends-cycle` / `extends-too-long`                   | error | 父版引用写错、版本不接父版 +1、父版不在或被改、成环、超 8 层 |
+| `version`   | `extends`+`extends-unresolved`                                                                                                                                         | warn  | 没给 graphs 根，`extends` 按未合并处理                       |
+| `version`   | `layout`+`dir-id-mismatch`                                                                                                                                             | error | 图 `id` 与 `graphs/<id>/` 目录名不一致（允许 `_` 前缀）      |
 
 error 阻塞合入；warn 只打印。
 
@@ -36,10 +39,19 @@ error 阻塞合入；warn 只打印。
 harness graph new my-graph            # 生成 graphs/my-graph/v1.yaml
 harness graph lint                    # 检查 graphs/ 下全部
 harness graph lint some/v1.yaml       # 检查单文件
+harness graph lint alpha@2            # 检查某一版（不给版本取最高版并说出来）
 harness graph lint --json             # 给 CI 消费
-harness graph check graphs/x/v1.yaml  # 可编译即打印节点树
+harness graph check alpha             # 可编译即打印节点树
+harness graph next alpha              # 写 v2 骨架（extends 带 pin）与迁移存根
+harness graph next alpha --repin      # 父版改过之后只重算最新版那条 pin
 harness graph schema                  # 打印字段表（markdown）；--json 给机器
 ```
+
+### 版本与 pin
+
+引用可以写 `<id>`、`<id>@<N>` 或文件路径。`extends` 必须写成 `<id>@<N>#<sha12>`，`sha12` 是父版编译后规范化 JSON 的 sha256 前 12 位；父版一改，子版的 `extends-pin-drift` 立刻红。`graph next` 会把 pin 算好，改完父版用 `--repin` 重算，或干脆再升一版。
+
+`extends` 按 key 深合并，数组整体替换；`nodes` 按 `id` 合并，子版只写要改的节点。合并后的图会把全部规则重跑一遍，所以 `needs`、深度、规模都按合成结果算。
 
 ## 字段表就是规则源
 

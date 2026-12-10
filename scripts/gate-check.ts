@@ -16,7 +16,7 @@ import {
 const [dataRootRaw, providerFile, topic] = process.argv.slice(2) as [string, string, string]
 const dataRoot = resolve(dataRootRaw)
 const run = runId(`20261209${Date.now().toString().slice(-6)}-gate`) as RunId
-const graph = await compileFile('graphs/gate-check/v1.yaml')
+const graph = await compileFile('graphs/gate-check/v1.yaml', 'graphs')
 const cas = new Cas(casRoot(dataRoot))
 const blob = await cas.put(await readFile(topic))
 const pool = new SessionPool(1)

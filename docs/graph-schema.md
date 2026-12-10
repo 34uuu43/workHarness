@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `id` | slug | 是 |  | structure/required | 图 id，slug，≤64 |
 | `version` | positive-int | 是 |  | structure/required | 版本号，从 1 起，只增不改 |
-| `extends` | string | 否 |  | 透传（M2-14 才接解析与 pin 校验） | 父版引用 `<id>@<N>#<sha12>`，sha 取父版编译后规范化 JSON 的前 12 位 |
+| `extends` | string | 否 |  | version/extends | 父版引用 `<id>@<N>#<sha12>`，sha 取父版编译后规范化 JSON 的前 12 位 |
 | `schemaVersion` | positive-int | 是 |  | structure/required | DSL 版本，当前只能是 1；升版必须配迁移器 |
 | `title` | text | 是 |  | structure/required | 一句话标题 |
 | `description` | text | 否 |  | schema/type | 补充说明，纯给人看 |
