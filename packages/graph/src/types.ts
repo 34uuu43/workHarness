@@ -20,6 +20,8 @@ export interface Ctx {
   readonly file: string
   readonly doc: Document.Parsed
   readonly raw: unknown
+  /** `extends` 已沿着盘上父版合并过（`raw` 是合并结果）。 */
+  readonly resolved: boolean
   /** 路径 → 源码位置；找不到时退回最近已知位置。 */
   readonly locate: (path: readonly (string | number)[]) => { line: number; column: number }
   readonly report: (

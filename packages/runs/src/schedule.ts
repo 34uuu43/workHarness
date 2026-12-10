@@ -73,6 +73,8 @@ export interface SchedulerOptions {
   readonly dataRoot: string
   readonly runId: RunId
   readonly graph: GraphDef
+  /** 编译后图的内容哈希，写进 `run-start` 供复现定位。 */
+  readonly graphSha?: string
   readonly runtime: SpawnRuntime
   readonly executor: Executor
 }
@@ -184,6 +186,7 @@ export class Scheduler {
       kind: 'run-start',
       graph: { id: graph.id, version: graph.version },
       title: graph.title,
+      ...(this.options.graphSha === undefined ? {} : { graphSha: this.options.graphSha }),
     })
 
     const settled = new Promise<string>((resolve) => {

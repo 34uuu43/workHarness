@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createInterface, type Interface } from 'node:readline/promises'
 import { Command } from 'commander'
+import { stringify } from 'yaml'
 import {
   MAX_NODES,
   MAX_SESSIONS_PER_RUN,
@@ -13,7 +14,21 @@ import {
   type RunId,
 } from '@wh/contracts'
 import { AcpExecutor, checkModel } from '@wh/executor-acp'
-import { compileFile, formatReport, lintDir, lintFile, renderJson, renderMarkdown } from '@wh/graph'
+import {
+  compileFile,
+  formatReport,
+  graphPath,
+  GraphInvalidError,
+  lintDir,
+  lintFile,
+  loadGraph,
+  parseExtends,
+  parseRef,
+  pinOf,
+  renderJson,
+  renderMarkdown,
+  versionsIn,
+} from '@wh/graph'
 import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
 import {
   boardPath,
@@ -92,36 +107,109 @@ graph
   })
 
 graph
+  .command('next <ref>')
+  .description('写下一版骨架（extends 带 pin）与迁移存根')
+  .option('--repin', '只重算最新版里那条 extends pin')
+  .option('--force', '下一版文件已存在时覆盖')
+  .action((rawRef: string, opts: { repin?: boolean; force?: boolean }) =>
+    guard(async () => {
+      const root = resolveHome().graphs
+      const ref = parseRef(rawRef)
+      if (typeof ref === 'string') throw new Error(ref)
+
+      const versions = versionsIn(join(root, ref.id))
+      const current = ref.version ?? versions[0]
+      if (current === undefined) {
+        throw new Error(`图 ${ref.id} 还没有任何版本：${join(root, ref.id)}`)
+      }
+      const file = graphPath(root, ref.id, current)
+      const text = await readFile(file, 'utf8')
+      const graph = loadGraph(text, file).raw as Record<string, unknown>
+
+      if (opts.repin === true) {
+        const extendsText = graph['extends']
+        const parsed =
+          typeof extendsText === 'string' ? parseExtends(extendsText) : '文件里没有 extends'
+        if (typeof parsed === 'string') throw new Error(`${file}: ${parsed}`)
+        const parentFile = graphPath(root, parsed.id, parsed.version)
+        const sha = pinOf(await compileChecked(parentFile, root))
+        if (sha === parsed.sha) {
+          console.log(`${file} 的 pin 本来就是对的（${sha}），没改`)
+          return
+        }
+        await writeFile(
+          file,
+          text.replace(/^extends:.*$/m, `extends: ${parsed.id}@${parsed.version}#${sha}`),
+          'utf8',
+        )
+        console.log(`${file}: pin ${parsed.sha} → ${sha}`)
+        return
+      }
+
+      const child = current + 1
+      const target = join(root, ref.id, `v${child}.yaml`)
+      if (existsSync(target) && opts.force !== true) {
+        throw new Error(`已存在：${target}（加 --force 覆盖）`)
+      }
+      const sha = pinOf(await compileChecked(file, root))
+      const skeleton = stringify({
+        id: graph['id'] ?? ref.id,
+        version: child,
+        extends: `${ref.id}@${current}#${sha}`,
+        schemaVersion: 1,
+        title: graph['title'] ?? '',
+        nodes: [],
+      })
+      await writeFile(target, skeleton, 'utf8')
+      const migration = join(root, ref.id, `v${child}.migration.yaml`)
+      await writeFile(migration, stringify({ from: current, to: child, changes: [] }), 'utf8')
+      console.log(`已生成 ${target}`)
+      console.log(`已生成 ${migration}`)
+      console.log(
+        `接着做：改 v${child}.yaml，再把改动逐条写进 v${child}.migration.yaml，最后跑 \`harness graph lint\`。`,
+      )
+    })(),
+  )
+
+graph
   .command('lint [paths...]')
   .description('静态检查图：契约、包限额、输入边、深度与规模')
   .option('--json', '输出 JSON，便于 CI 消费')
-  .action(async (paths: string[], opts: { json?: boolean }) => {
-    const targets = paths.length > 0 ? paths : [resolveHome().graphs]
-    const all = []
-    let ok = true
+  .action((paths: string[], opts: { json?: boolean }) =>
+    guard(async () => {
+      const targets = paths.length > 0 ? paths : [resolveHome().graphs]
+      const all = []
+      let ok = true
 
-    for (const target of targets) {
-      if (target.endsWith('.yaml') || target.endsWith('.yml')) {
-        const result = await lintFile(target)
-        all.push({ file: target, findings: result.findings })
-        if (!result.ok) ok = false
+      for (const target of targets) {
+        const isFile = /\.ya?ml$/.test(target)
+        if (existsSync(target) && isFile) {
+          const result = await lintFile(target, dirname(dirname(resolve(target))))
+          all.push({ file: target, findings: result.findings })
+          if (!result.ok) ok = false
+        } else if (existsSync(target)) {
+          const result = await lintDir(target)
+          all.push({ file: target, report: result.report })
+          if (!result.ok) ok = false
+        } else {
+          const file = graphFile(target)
+          const result = await lintFile(file, resolveHome().graphs)
+          all.push({ file, findings: result.findings })
+          if (!result.ok) ok = false
+        }
+      }
+
+      if (opts.json === true) {
+        console.log(JSON.stringify({ ok, results: all }, null, 2))
       } else {
-        const result = await lintDir(target)
-        all.push({ file: target, report: result.report })
-        if (!result.ok) ok = false
+        for (const entry of all) {
+          console.log('report' in entry ? entry.report : formatReport(entry.file, entry.findings))
+        }
       }
-    }
 
-    if (opts.json === true) {
-      console.log(JSON.stringify({ ok, results: all }, null, 2))
-    } else {
-      for (const entry of all) {
-        console.log('report' in entry ? entry.report : formatReport(entry.file, entry.findings))
-      }
-    }
-
-    if (!ok) process.exitCode = 1
-  })
+      if (!ok) process.exitCode = 1
+    })(),
+  )
 
 graph
   .command('schema')
@@ -132,11 +220,11 @@ graph
   })
 
 graph
-  .command('check <file>')
+  .command('check <ref>')
   .description('确认一张图可编译（lint 无 error），打印节点清单')
-  .action(async (file: string) => {
+  .action(async (raw: string) => {
     try {
-      const definition = await compileFile(file)
+      const definition = await compileChecked(graphFile(raw), resolveHome().graphs)
       console.log(
         `${definition.id}@${definition.version} 可编译，${definition.nodes.length} 个节点`,
       )
@@ -161,16 +249,44 @@ const guard = (fn: () => Promise<void>) => async (): Promise<void> => {
   }
 }
 
+/**
+ * `graphFile` 接受文件路径、`<id>`、`<id>@<N>`。
+ * 不给版本取最高版，并把解析结果说出来 —— 不静默跑别的版本。
+ */
 const graphFile = (raw: string): string => {
   if (existsSync(raw)) return raw
-  const byId = join(resolveHome().graphs, raw, 'v1.yaml')
-  if (existsSync(byId)) return byId
-  throw new Error(`找不到图：${raw}（既不是文件，也没有 ${resolveHome().graphs}\\${raw}\\v1.yaml）`)
+
+  const ref = parseRef(raw)
+  if (typeof ref === 'string') throw new Error(ref)
+
+  const root = resolveHome().graphs
+  const versions = versionsIn(join(root, ref.id))
+  if (versions.length === 0)
+    throw new Error(`找不到图：${raw}（${join(root, ref.id)} 下没有 v<N>.yaml）`)
+
+  const version = ref.version ?? versions[0]!
+  if (!versions.includes(version)) {
+    throw new Error(
+      `图 ${ref.id} 没有 v${version}（现有：${versions.map((v) => `v${v}`).join('、')}）`,
+    )
+  }
+  if (ref.version === undefined) console.error(`解析 ${raw} → ${ref.id}@${version}（最高版）`)
+  return graphPath(root, ref.id, version)
 }
 
 /** `--data` 缺省走安装态的数据根；给了就按给定路径（测试与探针要用）。 */
 const dataRootOf = (raw: string | undefined): string =>
   raw === undefined ? resolveHome().data : resolve(raw)
+
+/** 编译失败时先把逐条 finding 打出来，别只剩一句「N 处错误」。 */
+async function compileChecked(file: string, root: string) {
+  try {
+    return await compileFile(file, root)
+  } catch (error) {
+    if (error instanceof GraphInvalidError) console.error(formatReport(file, error.findings))
+    throw error
+  }
+}
 
 interface RunOptions {
   readonly data?: string
@@ -304,7 +420,7 @@ function watchGates(scheduler: Scheduler, yes: boolean): { readonly stop: () => 
 }
 
 async function runGraph(file: string | null, opts: RunOptions, resume?: RunContext): Promise<void> {
-  const graph = resume?.graph ?? (await compileFile(file ?? graphFile('')))
+  const graph = resume?.graph ?? (await compileFile(file ?? graphFile(''), resolveHome().graphs))
   const dataRoot = dataRootOf(opts.data)
   // resume 追加到原 run：board、节点目录、产物都留在同一处，回放才对得上账。
   const runId = resume?.runId ?? newRunId()
@@ -343,6 +459,7 @@ async function runGraph(file: string | null, opts: RunOptions, resume?: RunConte
     dataRoot,
     runId,
     graph,
+    graphSha: pinOf(graph),
     runtime,
     executor: new AcpExecutor({
       model: model ?? 'unused/unused',
@@ -385,7 +502,7 @@ async function runGraph(file: string | null, opts: RunOptions, resume?: RunConte
 
 program
   .command('run <graph>')
-  .description('跑一张图（文件路径或 graphs/<id>）')
+  .description('跑一张图（文件路径、graphs/<id> 或 <id>@<N>；不给版本取最高版）')
   .option('--data <dir>', '数据根目录')
   .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
   .option('--provider <file>', 'provider JSON 文件（name / baseURL / models），写进节点配置')
@@ -423,9 +540,13 @@ program
       if (start === undefined) throw new Error(`board 里没有 run-start：${raw}`)
       const ref = start.event.kind === 'run-start' ? start.event.graph : undefined
       if (ref === undefined) throw new Error('取不到图引用')
-      const file = join(resolveHome().graphs, ref.id, `v${ref.version}.yaml`)
+      const file = graphPath(resolveHome().graphs, ref.id, ref.version)
       if (!existsSync(file)) throw new Error(`图文件不在：${file}`)
-      await runGraph(null, opts, { dataRoot, runId: old, graph: await compileFile(file) })
+      await runGraph(null, opts, {
+        dataRoot,
+        runId: old,
+        graph: await compileFile(file, resolveHome().graphs),
+      })
     })(),
   )
 

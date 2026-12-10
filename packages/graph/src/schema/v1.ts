@@ -46,6 +46,7 @@ export type Owner =
   | 'pack/alias'
   | 'pack/size'
   | 'text/mention'
+  | 'version/extends'
 
 /** 只有在 `field` 取值 `equals` 时该字段才有意义（`cron` 只在 `trigger.kind: cron` 下）。 */
 export interface Condition {
@@ -142,8 +143,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
   f({
     name: 'extends',
     kind: 'string',
-    owner: 'passthrough',
-    why: 'M2-14 才接解析与 pin 校验',
+    owner: 'version/extends',
     doc: '父版引用 `<id>@<N>#<sha12>`，sha 取父版编译后规范化 JSON 的前 12 位',
   }),
   f({
