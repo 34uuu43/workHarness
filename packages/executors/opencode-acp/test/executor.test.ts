@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nodeId, runId, type RunEvent, type RunRequest } from '@wh/contracts'
 import { openSpawnBridge } from '../src/bridge.ts'
@@ -63,11 +63,13 @@ async function collect(
   return events
 }
 
-const fake = (root: string, mode: string) => ({
+const fake = (root: string, mode: string, outside = resolve(tmpdir(), 'wh-acp-outside')) => ({
   command: process.execPath,
   args: [join(import.meta.dirname, 'fake-acp.mjs')],
   model: 'my_deepseek/deepseek-v4-pro',
-  env: { FAKE_MODE: mode, WH_FAKE_LOG: join(root, 'in.log') },
+  // 显式给 root：不给的话策略会从 work 往上数六层，Linux 上数到 `/`，什么都没法判成越界。
+  root,
+  env: { FAKE_MODE: mode, WH_FAKE_LOG: join(root, 'in.log'), FAKE_OUTSIDE: outside },
 })
 
 const lines = async (root: string) =>

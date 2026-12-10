@@ -3,6 +3,8 @@
 import { appendFileSync } from 'node:fs'
 
 const mode = process.env.FAKE_MODE ?? 'ok'
+// 判"越界"的路径得跟平台对得上：Linux 上 `C:\Windows\nope` 没有盘符，会被当成相对路径放行。
+const outside = process.env.FAKE_OUTSIDE ?? 'C:\\Windows\\nope'
 const logFile = process.env.WH_FAKE_LOG
 const record = (message) => {
   if (logFile) appendFileSync(logFile, `${JSON.stringify(message)}\n`)
@@ -95,8 +97,8 @@ function round(sessionId) {
           },
         })
       ask(9001, 'bash', 'bash: echo hi')
-      ask(9002, 'external_directory', 'C:\\Windows\\nope')
-      ask(9003, 'external_directory', '..\\inbox\\summary.md')
+      ask(9002, 'external_directory', outside)
+      ask(9003, 'external_directory', '../inbox/summary.md')
       ask(9004, 'execute', 'git push origin main')
     }
 
@@ -109,7 +111,7 @@ function round(sessionId) {
           sessionId,
           toolCall: {
             toolCallId: 'call-9101',
-            title: 'C:\\Windows\\nope',
+            title: outside,
             kind: 'external_directory',
           },
           options: [
