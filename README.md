@@ -83,6 +83,24 @@ pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志
 
 闸门想自己在真机上验一遍：`tsx scripts/gate-check.ts <data> <provider.json> <topic.txt>` 会停在 human 闸门并取消，再用 `harness resume <runId>` 收尾（图是 `graphs/gate-check/v1.yaml`）。
 
+### 接模型
+
+只有一种形式：**provider JSON**。它就是 opencode 自己的 provider 块，`--provider` 把它原样写进节点的 `opencode.json`，所以模型名必须写成 `provider/model` 且与文件里的 `name`/`models` 对得上。
+
+```json
+{
+  "name": "my_provider",
+  "baseURL": "http://<内网地址>:<端口>/v1",
+  "npm": "@ai-sdk/openai-compatible",
+  "models": ["<模型名>"]
+}
+```
+
+- 抄 `docs/ci/provider.example.json`，需要鉴权就加 `"options": { "apiKey": "{env:WH_API_KEY}" }`。
+- vLLM / Ollama / LM Studio 是 opencode 内置 runtime，本机默认端点已固定（`127.0.0.1:8000`、`11434`、`1234`），只有跑在别的机器上才要 `baseURL`。
+- **地址不进仓库**：本地放在 `provider.json`（已在 `.gitignore`），CI 里放 `WH_PROVIDER_JSON` secret + `WH_MODEL` variable，跟本地同一份 JSON。
+- CI 能不能连到模型，先用 `gh workflow run probe-net.yml` 现验，它会走同一份 secret 真发一次 completion。
+
 节点跑不动时先看 `harness trace`：`acp.log` 里有每一步工具调用。设 `WH_DEBUG=1` 会额外打印权限闸门拒掉的路径（默认沉默，拒绝很常见）。
 
 ## 状态

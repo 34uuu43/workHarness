@@ -129,7 +129,9 @@ changes:
 2. **公网隧道**：`cloudflared tunnel --url http://<内网地址>:<端口>` 之类换个临时域名，把域名写进 secret。快，但隧道重启就换域名，要跟着改 secret，且等于把内网模型开到公网（记得加 key）。
 3. **换公网端点**：另配一个公网可达的 provider，key 进 secret。
 
-`WH_PROVIDER_JSON` 是 secret（provider JSON 原文，含 key 与 `baseURL`），`WH_MODEL` 是变量。上线前先用探针确认，别靠推断：`gh workflow run probe-net.yml -f url=http://<内网地址>:<端口>`。
+`WH_PROVIDER_JSON` 是 secret（provider JSON 原文，含 key 与 `baseURL`），`WH_MODEL` 是变量。**形状只有一种**：与 `harness run --provider` 同一份 provider JSON（opencode 的 provider 块，模板见 `docs/ci/provider.example.json`），本地与 CI 用同一份，地址只活在 secret 里、不进仓库。
+
+上线前先用探针确认，别靠推断：`gh workflow run probe-net.yml` —— 它读同一份 secret 真发一次 `/chat/completions`，验的是链路而不是 IP。
 
 ## 4. 非目标
 

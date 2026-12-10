@@ -54,14 +54,20 @@ gh api -X DELETE repos/34uuu43/workHarness/rulesets/<id>
 - provider 在自己内网（RFC1918 私有地址），托管 runner 连不上，见下节。
 - 确定性守关还得靠 `scripts/graph-gate-check.mjs`：临时目录里塞未知字段、删迁移条目，断言 lint 非零退出 —— 门会不会拦，是被验过的。
 
+### provider 怎么给（只有一种形式）
+
+就是 `harness run --provider` 那一份 **provider JSON**，形状见 [`provider.example.json`](provider.example.json)：它是 opencode 的 provider 块（`name` / `baseURL` / `npm` / `models`，鉴权加 `options.apiKey`）。本地放 `provider.json`（已 gitignore），CI 里原文进 `WH_PROVIDER_JSON` secret，模型名进 `WH_MODEL` variable —— 两边同一份东西，没有第二种配法。
+
+地址因此不进仓库，只活在 secret 的 `baseURL` 里。`provider.example.json` 里的 `<内网地址>` / `<模型名>` 是占位。
+
 ### runner 得先能到 provider
 
 本项目的 provider 是自建、跑在内网私有网段（`10/8`、`172.16/12`、`192.168/16` 之一），**托管 runner 到不了**。2026-12-10 用 `.github/workflows/probe-net.yml` 在 `ubuntu-latest` 实测：`tcp 不通`、`curl: (28) Connection timed out after 8002 milliseconds`、`http=000`；同一地址本机 `curl` 是 `http=200` —— 本机能连通 ≠ CI 能连通。
 
-**仓库里不写具体地址**（它只是个人自用实例，换环境就变）。地址只存在于 `WH_PROVIDER_JSON` secret 的 `baseURL` 字段里，探针也在派发时现给：
+探针吃上面那份 secret，真发一次 `/chat/completions`，所以它探的是"这条链路通不通"，不是"IP 是否可达"：
 
 ```powershell
-gh workflow run probe-net.yml -f url=http://<内网地址>:<端口>
+gh workflow run probe-net.yml
 ```
 
-按推荐序（理由见 ADR-0008 §3.7）：自托管 runner → 公网隧道 → 换公网端点。接回归前先 `gh workflow run probe-net.yml` 验一次，别靠推断。
+按推荐序（理由见 ADR-0008 §3.7）：自托管 runner → 公网隧道 → 换公网端点。接回归前先跑一次探针，别靠推断。
