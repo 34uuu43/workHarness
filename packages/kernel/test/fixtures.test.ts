@@ -104,6 +104,24 @@ describe('fixtures record', () => {
     ).rejects.toThrow('图上没有节点')
   })
 
+  it('种子目录 `_<id>` 的 fixture 跟着图目录走', async () => {
+    const run = 'run-seed' as RunId
+    await mkdir(join(graphs, '_seed'), { recursive: true })
+    await fakeRun(graphs, data, run, 'seed', GRAPH('seed', 1), '结论：完成')
+    await recordFixtures({
+      dataRoot: data,
+      graphsRoot: graphs,
+      runId: run,
+      nodes: ['root' as NodeId],
+    })
+    expect(
+      await readFile(join(graphs, '_seed', 'fixtures', 'root', 'fixture.yaml'), 'utf8'),
+    ).toContain('node: root')
+    const result = await checkFixtures(graphs, ['seed'])
+    expect(result.checked).toBe(1)
+    expect(result.findings).toEqual([])
+  })
+
   it('动态节点拒录', async () => {
     await make(demo(1), 'x')
     // 运行期 spawn 出来的子节点只在 board 里有，graph 文件永远写不出 `/`。
@@ -141,7 +159,7 @@ describe('fixtures check', () => {
       nodes: ['root' as NodeId],
       force: true,
     })
-    const result = await checkFixtures(graphs)
+    const result = await checkFixtures(graphs, ['demo'])
     expect(result.findings).toEqual([])
     expect(result.checked).toBe(1)
   })

@@ -1,0 +1,20 @@
+{
+  "node": "publish",
+  "depth": 2,
+  "createdAt": 1796898222953,
+  "entries": [
+    {
+      "source": "cas/3f/3ff2ef594148264dd347b7094efb3afbaf7a0e0728bc77a2e8e4df7d095ec1f7",
+      "as": "digest.md",
+      "bytes": 8048,
+      "sha256": "3ff2ef594148264dd347b7094efb3afbaf7a0e0728bc77a2e8e4df7d095ec1f7",
+      "origin": {
+        "kind": "node",
+        "node": "digest",
+        "path": "summary.md"
+      }
+    }
+  ],
+  "totalBytes": 8048,
+  "manifestSha": "836d33c68a549ffad3e4e2511dfe39859627f7ef09545515355f14640322c1e7"
+}

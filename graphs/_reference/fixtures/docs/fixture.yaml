@@ -1,0 +1,17 @@
+from:
+  run: 20261210102109-q525vu
+  node: docs
+  version: 1
+  graphSha: 9199c8a007d8
+inputs:
+  - as: topic.md
+    sha256: c2af99f4504cb5a129f9033764333f4bc0638c025533572286ba4ab570065f94
+    bytes: 30
+    origin:
+      kind: graph
+      name: topic
+outputs:
+  - path: summary.md
+    mediaType: text/markdown
+    bytes: 3159
+    sha256: 8c3d9ab81d28992a8ca01368603fa36c5316e1af7279c7f0ef7825a02148a18b

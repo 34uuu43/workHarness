@@ -1,0 +1,25 @@
+from:
+  run: 20261210102109-q525vu
+  node: digest
+  version: 1
+  graphSha: 9199c8a007d8
+inputs:
+  - as: docs.md
+    sha256: 8c3d9ab81d28992a8ca01368603fa36c5316e1af7279c7f0ef7825a02148a18b
+    bytes: 3159
+    origin:
+      kind: node
+      node: docs
+      path: summary.md
+  - as: web.md
+    sha256: 02ce631f69e1c22b19af46b8728966af684c407b33bd347ebe878082274dedc7
+    bytes: 4841
+    origin:
+      kind: node
+      node: web
+      path: summary.md
+outputs:
+  - path: summary.md
+    mediaType: text/markdown
+    bytes: 8048
+    sha256: 3ff2ef594148264dd347b7094efb3afbaf7a0e0728bc77a2e8e4df7d095ec1f7

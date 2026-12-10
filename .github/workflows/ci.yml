@@ -24,6 +24,9 @@ jobs:
       # 必须在 checkout 之前把 init 默认格式掰过来。
       - run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
+        with:
+          # 回归要拿 `base...HEAD` 找改到的图，缺历史就 diff 不出来。
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           version: 12.10.1
@@ -42,6 +45,16 @@ jobs:
       - run: pnpm run test
       - name: 图静态检查
         run: pnpm exec tsx packages/kernel/src/cli.ts graph lint graphs
+      - name: 护栏自证
+        if: matrix.os == 'ubuntu-latest'
+        run: node scripts/graph-gate-check.mjs
+      - name: 改到的图跑回归
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          WH_PROVIDER_JSON: ${{ secrets.WH_PROVIDER_JSON }}
+          WH_MODEL: ${{ vars.WH_MODEL }}
+        run: node scripts/graph-regression.mjs
       - name: 装配冒烟
         run: pnpm exec tsx packages/kernel/src/cli.ts boot
 

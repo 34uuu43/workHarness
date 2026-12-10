@@ -8,7 +8,7 @@ import {
   type NodeId,
   type RunId,
 } from '@wh/contracts'
-import { compileFile, graphPath, parseRef, versionsIn } from '@wh/graph'
+import { compileFile, graphDir, graphPath, parseRef, versionsIn } from '@wh/graph'
 import {
   Cas,
   casRoot,
@@ -25,7 +25,8 @@ import { parse, stringify } from 'yaml'
 export const fixtureName = (node: NodeId): string => node.replaceAll('/', '__')
 
 export function fixturesRoot(graphsRoot: string, id: string): string {
-  return join(graphsRoot, id, 'fixtures')
+  // 图目录可能是 `_<id>` 种子目录，fixture 必须跟着图文件走。
+  return join(graphDir(graphsRoot, id), 'fixtures')
 }
 
 export function fixtureDir(graphsRoot: string, id: string, node: NodeId): string {
@@ -377,15 +378,15 @@ export async function checkFixtures(
   if (refs.length === 0) {
     for (const entry of await readdir(graphsRoot, { withFileTypes: true }).catch(() => [])) {
       if (!entry.isDirectory()) continue
-      const versions = versionsIn(join(graphsRoot, entry.name))
-      const top = versions[0]
-      if (top !== undefined) targets.set(entry.name, top)
+      const id = entry.name.startsWith('_') ? entry.name.slice(1) : entry.name
+      const top = versionsIn(graphDir(graphsRoot, id))[0]
+      if (top !== undefined) targets.set(id, top)
     }
   } else {
     for (const ref of refs) {
       const parsed = parseRef(ref)
       if (typeof parsed === 'string') throw new FixtureError(parsed)
-      const versions = versionsIn(join(graphsRoot, parsed.id))
+      const versions = versionsIn(graphDir(graphsRoot, parsed.id))
       const version = parsed.version ?? versions[0]
       if (version === undefined) throw new FixtureError(`${parsed.id} 没有版本`)
       targets.set(parsed.id, version)

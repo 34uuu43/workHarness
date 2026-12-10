@@ -1,0 +1,19 @@
+{
+  "node": "docs",
+  "depth": 0,
+  "createdAt": 1796898069798,
+  "entries": [
+    {
+      "source": "cas/c2/c2af99f4504cb5a129f9033764333f4bc0638c025533572286ba4ab570065f94",
+      "as": "topic.md",
+      "bytes": 30,
+      "sha256": "c2af99f4504cb5a129f9033764333f4bc0638c025533572286ba4ab570065f94",
+      "origin": {
+        "kind": "graph",
+        "name": "topic"
+      }
+    }
+  ],
+  "totalBytes": 30,
+  "manifestSha": "fb272c24b86c2b82675679586d317970d88add640932b21b080557382f6962a5"
+}

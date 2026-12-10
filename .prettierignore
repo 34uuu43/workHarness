@@ -5,3 +5,6 @@ pnpm-lock.yaml
 coverage/
 # 由 `pnpm schema:doc` 从 schema 表生成，格式按生成器的来
 docs/graph-schema.md
+
+# fixture 是录下来的字节，重排会改输入原文
+graphs/**/fixtures/

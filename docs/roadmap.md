@@ -60,6 +60,10 @@
 - [x] fixtures 录制与确定性检查。已落地：`fixtures record` 只收静态节点、单节点 256 KB/24 文件、`--must-contain`；`fixtures check` 核字节哈希、节点存活、输入边（`fixture-stale`/`fixture-orphan` 为 warn）
 - [x] `regression <id>@<N>` 用冻结包单节点重放、按产物契约比对；`--require-all`、`--jobs`。已落地：每个 fixture 一个新 run、摘掉节点间依赖，判的是新契约（声明产物 + 多写文件 + token 预算），旧产物清单只记不比；缺/坏/孤立的 fixture 记 `notes` 不拦（`--require-all` 才拦）
 - **验收**：把 `_reference` 从 v1 升到 v2（改一个 prompt 与一个 `outputs[].maxBytes`），`graph lint` 通过、迁移对账无缺漏、真模型回归全绿；CI 里塞未知字段与删迁移条目各拒一次（`scripts/graph-gate-check.mjs` 自证）。<br>真模型回归进 `verify (ubuntu-latest)`（既有的 required check），按 `origin/main...HEAD` 改到的图逐张跑；缺 provider secret 时降级为只跑确定性部分并告警。**已知前提**：runner 要连得到 provider，内网地址不通得换公网端点或加隧道。**已知洞**：契约满足不等于质量没退化，文字退化只能靠 fixture 的 `must_contain` 与人工看 summary。
+  - [x] `_reference` v1→v2：`graph lint graphs` 0 处问题，v2 跑 `regression --require-all` 四个节点全 `pass`（本机真跑录 fixture 后再回归）
+  - [x] `scripts/graph-gate-check.mjs`：未知字段与漏迁移条目都让 lint 变红
+  - [x] `verify (ubuntu-latest)` 接上护栏自证与按改动面回归；真模型部分要 secret、`opencode`、`/models` 可达三条齐了才跑，缺一条就 `::warning::` 降级
+  - [ ] 托管 runner 真跑通内网 provider（现在必然降级：没装 `opencode`、也没有到内网的路由）：自托管 runner 落地后按需去掉降级
 
 ## M3 自动化（无人值守）
 

@@ -1,0 +1,31 @@
+{
+  "node": "digest",
+  "depth": 1,
+  "createdAt": 1796898222081,
+  "entries": [
+    {
+      "source": "cas/8c/8c3d9ab81d28992a8ca01368603fa36c5316e1af7279c7f0ef7825a02148a18b",
+      "as": "docs.md",
+      "bytes": 3159,
+      "sha256": "8c3d9ab81d28992a8ca01368603fa36c5316e1af7279c7f0ef7825a02148a18b",
+      "origin": {
+        "kind": "node",
+        "node": "docs",
+        "path": "summary.md"
+      }
+    },
+    {
+      "source": "cas/02/02ce631f69e1c22b19af46b8728966af684c407b33bd347ebe878082274dedc7",
+      "as": "web.md",
+      "bytes": 4841,
+      "sha256": "02ce631f69e1c22b19af46b8728966af684c407b33bd347ebe878082274dedc7",
+      "origin": {
+        "kind": "node",
+        "node": "web",
+        "path": "summary.md"
+      }
+    }
+  ],
+  "totalBytes": 8000,
+  "manifestSha": "45e32ef142d29e836d8c2cf330bf2f0890a64adbe284fc09a759727b19e784c0"
+}
