@@ -7,8 +7,10 @@
 
 | 域          | code                                                                                                                                                                   | 级别  | 拦什么                                                    |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------------------- |
-| `shape`     | `unknown-field`                                                                                                                                                        | error | 拼错字段名。宁可报错不静默丢字段                          |
-| `structure` | `missing-field` / `not-object` / `bad-version` / `bad-schema` / `bad-on-failure` / `bad-budget`                                                                        | error | 图头字段缺失或类型错                                      |
+| `shape`     | `unknown-field`                                                                                                                                                        | error | 拼错字段名，嵌套层也查。宁可报错不静默丢字段              |
+| `schema`    | `bad-type` / `bad-enum`                                                                                                                                                | error | 字段类型或取值不在表里（表见 `docs/graph-schema.md`）     |
+| `schema`    | `bad-schema`                                                                                                                                                           | error | `schemaVersion` 高于本程序，或缺对应迁移器                |
+| `structure` | `missing-field` / `not-object` / `bad-version` / `bad-on-failure` / `bad-budget`                                                                                       | error | 图头字段缺失或类型错                                      |
 | `structure` | `bad-id` / `dup-id` / `bad-kind` / `bad-parent` / `self-parent` / `unknown-parent` / `cycle`                                                                           | error | 节点 id 与父子关系坏                                      |
 | `structure` | `too-deep`                                                                                                                                                             | error | 超过深度 4                                                |
 | `structure` | `bad-trigger` / `empty-trigger` / `bad-concurrency` / `bad-input` / `dup-input`                                                                                        | error | 触发器、并发、图级入参非法                                |
@@ -36,7 +38,20 @@ harness graph lint                    # 检查 graphs/ 下全部
 harness graph lint some/v1.yaml       # 检查单文件
 harness graph lint --json             # 给 CI 消费
 harness graph check graphs/x/v1.yaml  # 可编译即打印节点树
+harness graph schema                  # 打印字段表（markdown）；--json 给机器
 ```
+
+## 字段表就是规则源
+
+`packages/graph/src/schema/v1.ts` 是唯一字段表：未知字段、枚举、类型、必填都从它取，`docs/graph-schema.md` 由 `pnpm schema:doc` 生成、CI 用 `pnpm schema:check` 比对。
+
+加字段必须同时选一个 `owner`：
+
+- 填规则 id → 覆盖率测试会真的删掉该字段、塞错值，断言那条规则报错（`packages/graph/test/schema.test.ts`）。
+- `owner: 'schema/type'` → 只挨类型检查。
+- `owner: 'passthrough'` → 必须写 `why`，说明为什么现在不校验。
+
+所以"加了字段忘了写规则"和"改了规则忘了改表"都会红。
 
 ## 边界
 

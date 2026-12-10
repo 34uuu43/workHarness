@@ -3,6 +3,7 @@ import { loadGraph } from './load.ts'
 import { pathText, type Ctx, type Finding, type Level, type LintResult } from './types.ts'
 import { makeLocator } from './locate.ts'
 import { unknownFields } from './rules/shape.ts'
+import { schema } from './rules/schema.ts'
 import { structure } from './rules/structure.ts'
 import { contract } from './rules/contract.ts'
 import { edges } from './rules/edges.ts'
@@ -10,7 +11,7 @@ import { pack } from './rules/pack.ts'
 import { text } from './rules/text.ts'
 
 /** 顺序即优先级：形状不对，后面全是噪音。 */
-const RULES = [unknownFields, structure, contract, edges, pack, text]
+const RULES = [unknownFields, schema, structure, contract, edges, pack, text]
 
 export class GraphInvalidError extends Error {
   readonly code = 'graph-invalid'

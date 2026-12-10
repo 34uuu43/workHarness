@@ -13,7 +13,7 @@ import {
   type RunId,
 } from '@wh/contracts'
 import { AcpExecutor, checkModel } from '@wh/executor-acp'
-import { compileFile, formatReport, lintDir, lintFile } from '@wh/graph'
+import { compileFile, formatReport, lintDir, lintFile, renderJson, renderMarkdown } from '@wh/graph'
 import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
 import {
   boardPath,
@@ -121,6 +121,14 @@ graph
     }
 
     if (!ok) process.exitCode = 1
+  })
+
+graph
+  .command('schema')
+  .description('打印 DSL v1 字段表（markdown；--json 给机器）')
+  .option('--json', '输出 JSON')
+  .action((opts: { json?: boolean }) => {
+    process.stdout.write(opts.json === true ? renderJson() : renderMarkdown())
   })
 
 graph

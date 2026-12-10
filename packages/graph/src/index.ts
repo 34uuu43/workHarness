@@ -7,6 +7,8 @@ import type { LintResult } from './types.ts'
 export * from './format.ts'
 export * from './load.ts'
 export * from './locate.ts'
+export * from './schema/render.ts'
+export * from './schema/v1.ts'
 export * from './types.ts'
 export * from './validate.ts'
 

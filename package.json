@@ -19,7 +19,9 @@
     "format": "prettier --check .",
     "test": "vitest run",
     "doctor": "tsx packages/kernel/src/cli.ts doctor",
-    "harness": "tsx packages/kernel/src/cli.ts"
+    "harness": "tsx packages/kernel/src/cli.ts",
+    "schema:doc": "tsx scripts/graph-schema-doc.ts",
+    "schema:check": "tsx scripts/graph-schema-doc.ts --check"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.0",

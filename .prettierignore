@@ -3,3 +3,5 @@ lib/
 node_modules/
 pnpm-lock.yaml
 coverage/
+# 由 `pnpm schema:doc` 从 schema 表生成，格式按生成器的来
+docs/graph-schema.md

@@ -1,5 +1,6 @@
 import { asArray, asRecord, asString } from '../types.ts'
 import type { Ctx } from '../types.ts'
+import { FROM_KINDS, GATE_KINDS, SHARE_VALUES } from '../schema/v1.ts'
 
 interface Known {
   readonly graphInputs: Set<string>
@@ -48,7 +49,7 @@ function sourceOf(
   const base = ['nodes', index, 'inputs', inputIndex]
   const from = asRecord(input['from'])
   if (from === undefined) {
-    ctx.report('edge/input', 'error', 'no-from', base, 'inputs 条目必须有 from')
+    ctx.report('edge/input', 'error', 'no-from', [...base, 'from'], 'inputs 条目必须有 from')
     return
   }
 
@@ -73,7 +74,7 @@ function sourceOf(
       'error',
       'bad-from-kind',
       [...base, 'from', 'kind'],
-      'from.kind 只能是 graph 或 node',
+      `from.kind 只能是 ${FROM_KINDS.join(' 或 ')}`,
     )
     return
   }
@@ -196,7 +197,7 @@ function shape(ctx: Ctx, index: number, node: Record<string, unknown>, known: Kn
     }
   }
 
-  if (node['share'] !== undefined && node['share'] !== 'level') {
+  if (node['share'] !== undefined && !SHARE_VALUES.includes(node['share'] as never)) {
     ctx.report('edge/node', 'error', 'bad-share', ['nodes', index, 'share'], 'share 只能是 level')
   }
 
@@ -231,7 +232,7 @@ function shape(ctx: Ctx, index: number, node: Record<string, unknown>, known: Kn
         'error',
         'bad-gate',
         ['nodes', index, 'gate', 'kind'],
-        'gate.kind 只能是 human / assert / budget',
+        `gate.kind 只能是 ${GATE_KINDS.join(' / ')}`,
       )
     }
   }

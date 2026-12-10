@@ -8,10 +8,8 @@ import {
 } from '@wh/contracts'
 import { asArray, asRecord, asString } from '../types.ts'
 import type { Ctx } from '../types.ts'
+import { NODE_KINDS, ON_FAILURES, SHARED_LEVELS, TRIGGER_KINDS } from '../schema/v1.ts'
 
-const KINDS = new Set(['agent', 'tool', 'join'])
-const FAILURES = new Set(['abort', 'keep-work', 'notify'])
-const TRIGGERS = new Set(['manual', 'cron', 'at', 'watch', 'webhook'])
 const POSITIVE = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0
 
 interface Entry {
@@ -70,13 +68,13 @@ function header(ctx: Ctx): void {
     )
   }
 
-  if (graph['schemaVersion'] !== 1) {
+  if (!POSITIVE(graph['schemaVersion'])) {
     ctx.report(
       'structure/required',
       'error',
-      'bad-schema',
+      'missing-field',
       ['schemaVersion'],
-      'schemaVersion 必须是 1',
+      'schemaVersion 必填，且是 ≥1 的整数',
     )
   }
 
@@ -87,14 +85,14 @@ function header(ctx: Ctx): void {
     ctx.report('structure/required', 'error', 'missing-field', ['trigger'], 'trigger 必填')
   } else {
     const kind = asString(trigger['kind'])
-    if (kind === undefined || !TRIGGERS.has(kind)) {
+    if (kind === undefined || !TRIGGER_KINDS.includes(kind as never)) {
       ctx.report(
         'structure/trigger',
         'error',
         'bad-trigger',
         ['trigger', 'kind'],
         'trigger.kind 非法',
-        [...TRIGGERS].join('、'),
+        [...TRIGGER_KINDS].join('、'),
       )
     } else {
       const required: Record<string, string> = {
@@ -149,7 +147,7 @@ function header(ctx: Ctx): void {
       )
     }
     const shared = asString(concurrency['sharedLevel'])
-    if (shared !== 'serial' && shared !== 'parallel') {
+    if (shared === undefined || !SHARED_LEVELS.includes(shared as never)) {
       ctx.report(
         'structure/concurrency',
         'error',
@@ -161,14 +159,14 @@ function header(ctx: Ctx): void {
   }
 
   const onFailure = asString(graph['onFailure'])
-  if (onFailure === undefined || !FAILURES.has(onFailure)) {
+  if (onFailure === undefined || !ON_FAILURES.includes(onFailure as never)) {
     ctx.report(
       'structure/required',
       'error',
       'bad-on-failure',
       ['onFailure'],
       'onFailure 必填',
-      [...FAILURES].join('、'),
+      [...ON_FAILURES].join('、'),
     )
   }
 
@@ -286,7 +284,7 @@ function nodes(ctx: Ctx): void {
     }
 
     const kind = asString(node['kind'])
-    if (kind === undefined || !KINDS.has(kind)) {
+    if (kind === undefined || !NODE_KINDS.includes(kind as never)) {
       ctx.report(
         'structure/node',
         'error',
