@@ -6,6 +6,16 @@
 gh api -X POST repos/34uuu43/workHarness/rulesets --input docs/ci/ruleset.json
 ```
 
+## 为什么仓库是公开的
+
+分支保护（rulesets 和旧的 classic protection **都是**）在个人免费账号下只对公开仓库开放。私有仓库实测两条都回 403：
+
+```
+Upgrade to GitHub Pro or make this repository public to enable this feature.
+```
+
+于是选了转公开（Apache-2.0，无密钥入库）。要换回私有就得同时上 Pro，或退化成「Actions 守关任务只标红、拦不住」。
+
 ## 它在挡什么
 
 | 规则 | 效果 |
