@@ -1,0 +1,83 @@
+# 图 DSL schema v1
+
+> 本文件由 `pnpm schema:doc` 从 `packages/graph/src/schema/v1.ts` 生成，别手改；CI 会比对。
+>
+> 「校验方」是负责这条字段的 lint 规则；`透传` 表示现在只做类型检查或不校验，理由写在同一列。
+
+| 路径 | 类型 | 必填 | 取值 | 校验方 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | slug | 是 |  | structure/required | 图 id，slug，≤64 |
+| `version` | positive-int | 是 |  | structure/required | 版本号，从 1 起，只增不改 |
+| `extends` | string | 否 |  | 透传（M2-14 才接解析与 pin 校验） | 父版引用 `<id>@<N>#<sha12>`，sha 取父版编译后规范化 JSON 的前 12 位 |
+| `schemaVersion` | positive-int | 是 |  | structure/required | DSL 版本，当前只能是 1；升版必须配迁移器 |
+| `title` | text | 是 |  | structure/required | 一句话标题 |
+| `description` | text | 否 |  | schema/type | 补充说明，纯给人看 |
+| `trigger` | object | 是 |  | structure/required | 怎么启动：manual / cron / at / watch / webhook |
+| `trigger.kind` | string | 是 | manual / cron / at / watch / webhook | structure/trigger | 触发方式 |
+| `trigger.cron` | string | 是 |  | structure/trigger | cron 表达式（kind: cron 时必填） |
+| `trigger.at` | string | 是 |  | structure/trigger | 一次性时间点（kind: at 时必填） |
+| `trigger.glob` | string | 是 |  | structure/trigger | 监视的 glob（kind: watch 时必填） |
+| `trigger.path` | string | 是 |  | structure/trigger | webhook 路径（kind: webhook 时必填） |
+| `trigger.tz` | string | 否 |  | 透传（时区至今只有 cron 用得上，运行期未接） | 时区 |
+| `concurrency` | object | 是 |  | structure/required | 并发策略 |
+| `concurrency.maxConcurrentSessions` | positive-int | 是 |  | structure/concurrency | 同时在跑的会话数，硬顶 16；只有 agent 节点占会话 |
+| `concurrency.sharedLevel` | string | 是 | serial / parallel | structure/concurrency | 同层 share 节点是否可并行 |
+| `inputs` | array | 否 |  | structure/input | 图级入参：run 启动时由人给 |
+| `inputs[]` | object | 否 |  | structure/input | 一条图入参 |
+| `inputs[].name` | slug | 是 |  | structure/input | 入参名 |
+| `inputs[].description` | text | 否 |  | schema/type | 给人看的说明 |
+| `inputs[].required` | boolean | 否 |  | 透传（false 才可选；缺省即必填，运行期读的是这个字段本身） | 是否必填，缺省 true |
+| `nodes` | array | 是 |  | structure/node | 节点，至少一个 |
+| `nodes[]` | object | 否 |  | structure/node | 一个节点 |
+| `nodes[].id` | slug | 是 |  | structure/required | 节点 id，同图唯一 |
+| `nodes[].kind` | string | 是 | agent / tool / join | structure/node | agent 跑会话，tool 跑工具，join 归并 |
+| `nodes[].parent` | slug | 否 |  | structure/node | 父节点 id，根节点省略；深度据此算 |
+| `nodes[].spawnedBy` | slug | 否 |  | 透传（手写图不写它，运行期 spawn 的节点才补） | 谁 spawn 的 |
+| `nodes[].contract` | object | 是 |  | contract/required | 节点契约：四段必填 |
+| `nodes[].contract.objective` | text | 是 |  | contract/required | 一句话目标 |
+| `nodes[].contract.format` | text | 是 |  | contract/required | 产出格式要求 |
+| `nodes[].contract.boundaries` | array | 是 |  | contract/required | 边界，至少一条 |
+| `nodes[].contract.boundaries[]` | text | 否 |  | contract/required | 一条边界 |
+| `nodes[].contract.tools` | array | 否 |  | contract/required | 工具白名单，空数组 = 无工具 |
+| `nodes[].contract.tools[]` | slug | 否 |  | contract/required | 工具名 |
+| `nodes[].inputs` | array | 否 |  | edge/input | 静态输入边：父节点递什么 |
+| `nodes[].inputs[]` | object | 否 |  | edge/input | 一条输入边 |
+| `nodes[].inputs[].from` | object | 是 |  | edge/input | 来源 |
+| `nodes[].inputs[].from.kind` | string | 是 | graph / node | edge/input | graph 取图入参，node 取上游产物 |
+| `nodes[].inputs[].from.name` | slug | 是 |  | edge/input | 图入参名（kind: graph 时必填） |
+| `nodes[].inputs[].from.node` | slug | 是 |  | edge/input | 上游节点 id（kind: node 时必填） |
+| `nodes[].inputs[].from.path` | out-path | 是 |  | edge/input | 上游产物路径（kind: node 时必填） |
+| `nodes[].inputs[].as` | string | 否 |  | edge/input | inbox 内落点名，缺省按源文件名推导 |
+| `nodes[].inputs[].required` | boolean | 否 |  | 透传（缺省即必需，运行期在 pack 里读这个字段） | 是否必需，缺省 true |
+| `nodes[].outputs` | array | 是 |  | contract/output | 产物，必须含 summary.md |
+| `nodes[].outputs[]` | object | 否 |  | contract/output | 一条产物 |
+| `nodes[].outputs[].path` | out-path | 是 |  | contract/output | 相对 out/ 的路径 |
+| `nodes[].outputs[].mediaType` | string | 是 |  | contract/output | 媒体类型 |
+| `nodes[].outputs[].maxBytes` | positive-int | 否 |  | contract/output | 该产物字节上限 |
+| `nodes[].outputs[].required` | boolean | 否 |  | 透传（缺省即必需，运行期在 commit 里读这个字段） | 是否必需，缺省 true |
+| `nodes[].share` | string | 否 | level | edge/node | 加入本层共享区，只能写 level |
+| `nodes[].needs` | array | 否 |  | structure/needs | 依赖；有 parent 时必须含 parent |
+| `nodes[].needs[]` | slug | 否 |  | structure/needs | 节点 id |
+| `nodes[].gate` | object | 否 |  | edge/node | 闸门 |
+| `nodes[].gate.kind` | string | 是 | human / assert / budget | edge/node | human 问人，assert 跑命令，budget 卡预算 |
+| `nodes[].gate.summary` | text | 是 |  | edge/node | 给看的人一句说明（kind: human 时必填） |
+| `nodes[].gate.command` | string | 是 |  | edge/node | 断言命令（kind: assert 时必填） |
+| `nodes[].gate.timeoutMs` | positive-int | 否 |  | 透传（闸门运行期统一超时，命令级超时未接） | 命令超时 |
+| `nodes[].gate.tokens` | positive-int | 否 |  | schema/type | token 门槛 |
+| `nodes[].gate.wallMs` | positive-int | 否 |  | schema/type | 墙钟门槛 |
+| `nodes[].budget` | object | 否 |  | contract/budget | 节点级预算，覆盖图级 |
+| `nodes[].budget.tokens` | positive-int | 否 |  | contract/budget | token 上限；一轮结束才拿到用量，只能事后判死 |
+| `nodes[].budget.wallMs` | positive-int | 否 |  | contract/budget | 墙钟上限，到点硬 cancel |
+| `nodes[].budget.diskBytes` | positive-int | 否 |  | contract/budget | 磁盘上限；目前只在 lint 校验，运行期还没量 |
+| `nodes[].retry` | object | 否 |  | contract/retry | 失败重试 |
+| `nodes[].retry.max` | non-negative-int | 是 |  | contract/retry | 重试次数，0 表示不重试 |
+| `nodes[].retry.backoff` | string | 是 | fixed / exp | contract/retry | 退避方式 |
+| `nodes[].executor` | string | 是 |  | edge/node | 执行器名（agent 节点必填） |
+| `nodes[].requires` | array | 否 |  | 透传（能力表在 platform 里，lint 只当字符串透传） | 需要的平台能力 |
+| `nodes[].requires[]` | capability | 否 |  | 透传（能力名只有运行期比对，静态不判合法值） | 能力名 |
+| `nodes[].tool` | string | 是 |  | edge/node | 工具名（tool 节点必填） |
+| `onFailure` | string | 是 | abort / keep-work / notify | structure/required | 失败策略 |
+| `budget` | object | 是 |  | structure/required | 图级预算 |
+| `budget.tokens` | positive-int | 否 |  | structure/budget | token 上限；一轮结束才拿到用量，只能事后判死 |
+| `budget.wallMs` | positive-int | 否 |  | structure/budget | 墙钟上限，到点硬 cancel |
+| `budget.diskBytes` | positive-int | 否 |  | structure/budget | 磁盘上限；目前只在 lint 校验，运行期还没量 |

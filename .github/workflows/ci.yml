@@ -34,6 +34,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: 锁版本守卫
         run: node scripts/check-locks.mjs
+      - name: schema 文档没漂
+        run: pnpm run schema:check
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm run format

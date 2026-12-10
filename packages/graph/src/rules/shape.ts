@@ -1,70 +1,45 @@
 import { asArray, asRecord } from '../types.ts'
 import type { Ctx } from '../types.ts'
-
-const GRAPH_FIELDS = new Set([
-  'id',
-  'version',
-  'extends',
-  'schemaVersion',
-  'title',
-  'description',
-  'trigger',
-  'concurrency',
-  'inputs',
-  'nodes',
-  'onFailure',
-  'budget',
-])
-
-const NODE_FIELDS = new Set([
-  'id',
-  'kind',
-  'parent',
-  'contract',
-  'inputs',
-  'outputs',
-  'share',
-  'needs',
-  'gate',
-  'budget',
-  'retry',
-  'executor',
-  'requires',
-  'tool',
-])
+import { GRAPH_FIELDS, type FieldSpec } from '../schema/v1.ts'
 
 /**
  * 未知字段是拼写错误的唯一出口。宁可报错，也不静默丢字段。
+ * 字段清单来自 `schema/v1.ts`，这里不再抄一份；嵌套层也照查。
  */
-export function unknownFields(ctx: Ctx): void {
-  const graph = asRecord(ctx.raw)
-  if (graph === undefined) return
+function walk(
+  ctx: Ctx,
+  value: unknown,
+  specs: readonly FieldSpec[],
+  base: (string | number)[],
+): void {
+  const holder = asRecord(value)
+  if (holder === undefined) return
+  const known = new Set(specs.map((spec) => spec.name))
 
-  for (const key of Object.keys(graph)) {
-    if (GRAPH_FIELDS.has(key)) continue
+  for (const key of Object.keys(holder)) {
+    if (known.has(key)) continue
     ctx.report(
       'shape/unknown-field',
       'error',
       'unknown-field',
-      [key],
+      [...base, key],
       `未知字段 \`${key}\``,
-      `可用字段：${[...GRAPH_FIELDS].join('、')}`,
+      `可用字段：${[...known].join('、')}`,
     )
   }
 
-  asArray(graph['nodes']).forEach((raw, index) => {
-    const node = asRecord(raw)
-    if (node === undefined) return
-    for (const key of Object.keys(node)) {
-      if (NODE_FIELDS.has(key)) continue
-      ctx.report(
-        'shape/unknown-field',
-        'error',
-        'unknown-field',
-        ['nodes', index, key],
-        `未知字段 \`${key}\``,
-        `可用字段：${[...NODE_FIELDS].join('、')}`,
-      )
+  for (const spec of specs) {
+    const child = holder[spec.name]
+    if (child === undefined) continue
+    if (spec.fields !== undefined) walk(ctx, child, spec.fields, [...base, spec.name])
+    if (spec.items?.kind === 'object') {
+      asArray(child).forEach((item, index) => {
+        walk(ctx, item, spec.items?.fields ?? [], [...base, spec.name, index])
+      })
     }
-  })
+  }
+}
+
+export function unknownFields(ctx: Ctx): void {
+  walk(ctx, ctx.raw, GRAPH_FIELDS, [])
 }

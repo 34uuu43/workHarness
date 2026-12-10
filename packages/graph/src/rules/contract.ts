@@ -1,5 +1,6 @@
 import { asArray, asRecord, asString } from '../types.ts'
 import type { Ctx } from '../types.ts'
+import { RETRY_BACKOFFS } from '../schema/v1.ts'
 
 const POSITIVE = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v > 0
 
@@ -207,13 +208,13 @@ function retryOf(ctx: Ctx, index: number, node: Record<string, unknown>): void {
     )
   }
   const backoff = asString(record['backoff'])
-  if (backoff !== 'fixed' && backoff !== 'exp') {
+  if (backoff === undefined || !RETRY_BACKOFFS.includes(backoff as never)) {
     ctx.report(
       'contract/retry',
       'error',
       'bad-retry',
       ['nodes', index, 'retry', 'backoff'],
-      'retry.backoff 只能是 fixed / exp',
+      `retry.backoff 只能是 ${RETRY_BACKOFFS.join(' / ')}`,
     )
   }
 }

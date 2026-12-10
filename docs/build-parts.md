@@ -19,7 +19,7 @@
 M2（ADR-0008）。顺序即依赖：没有版本寻址就谈不上继承，没有 diff 就没有迁移对账，没有冻结包就没有回归。
 
 12. ADR-0008 落文档 + 本表续写（已完成，纯文档）
-13. schema 表化：`packages/graph/src/schema/v1.ts` 单一来源、`graph schema [--json]`、`docs/graph-schema.md` 由脚本生成、覆盖率测试（每个字段必须有规则或标为透传）；shape/structure 改从表取
+13. ~~schema 表化：`packages/graph/src/schema/v1.ts` 单一来源、`graph schema [--json]`、`docs/graph-schema.md` 由脚本生成、覆盖率测试（每个字段必须有规则或标为透传）；shape/structure 改从表取~~（已完成；75 条字段各带校验方，9 条透传都写了理由，CI 加 `schema:check` 防文档漂移）
 14. 版本寻址：`<id>@<N>`、缺省取最高版、`graph next`（pin + 迁移存根）/`--repin`、`extends-pin-drift`、board `run-start` 记 `graphSha`；`graphFile()` 不再硬编 `v1.yaml`
 15. `extends` 合并 + 溯源定位 + `graph show`：`removed: true`、按 key 深合并、数组整体替换、合并后全规则重跑、findings 定位回原文件
 16. diff 引擎 + `graph diff <a> <b>`：三层分类、`--json`、有差异退出码 1
