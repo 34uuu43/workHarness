@@ -39,3 +39,8 @@ gh api -X DELETE repos/34uuu43/workHarness/rulesets/<id>
 ## 什么时候才算真生效
 
 不是 `POST` 返回 201 就算。要实推一次 `main` 看它报 `GH006`/`protected branch`，再从分支开 PR 看双绿后合并通过 —— 两边都走通才算数，别只看网页上那个绿勾。
+
+## 两个会让 CI 整片红的坑（已修，别回退）
+
+1. **这是 SHA-256 仓库**（`.git/config` 里 `extensions.objectformat=sha256`）。`actions/checkout` 会先 `git init`，默认建出来的是 sha1 仓库，随后按 sha 取对象就报 `mismatched algorithms: client sha1; server sha256`，连 `refs/pull/*` 都拉不到。工作流里 checkout **之前**那句 `git config --global init.defaultObjectFormat sha256` 不能删。
+2. **换行**：Windows runner 的 `autocrlf` 会把检出改成 CRLF，prettier 默认 `eol=lf`，于是整个仓库报格式错。`.gitattributes` 的 `* text=auto eol=lf` 就是干这个的，别删；新增文本文件不必做别的。

@@ -7,7 +7,7 @@
 - [x] GitHub 仓库 + `main` 规则集（禁强推/删除、线性历史、必须 PR、双平台 CI 双绿）。**是公开仓库**：私有仓库在个人免费账号下 rulesets 与 classic protection 都是 403（`Upgrade to GitHub Pro`），实推验证与取舍见 `docs/ci/README.md`
 - [x] 平台能力表模块（`platform/matrix`）+ 启动自检
 - [x] pnpm workspace、tsconfig、eslint/prettier、vitest
-- [x] CI：typecheck / lint / 单测 / 锁定依赖版本校验
+- [x] CI：typecheck / lint / 格式 / 单测 / 锁定依赖版本校验 / 图 lint / boot 冒烟，Windows 与 Linux 双平台。真机验过一轮：直推 `main` 被规则集拒（`push declined due to repository rule violations`），走 PR 后双平台双绿、squash 合并通过。过程中修掉两个会整片红的坑（SHA-256 仓库要 checkout 前设 `init.defaultObjectFormat`；Windows 检出 CRLF 要用 `.gitattributes` 钉住 LF），见 `docs/ci/README.md`
 - [x] `packages/contracts` 全部接口定稿（Executor / RunEvent / NodeState / Artifact / Gate / Trigger / GraphDef / ScopeRef / ConcurrencyPolicy / Skill）
 - [x] kernel 能起一个空 Cordis 树并优雅退出；profile 装配可测
 - **验收**：CI 全绿；`pnpm harness doctor` 输出内核版本、平台矩阵、锁定的 dsh 包清单（"可用执行器"一栏尚未接，恒为"未接入"）；ADR-0001/0002/0004 获批。
