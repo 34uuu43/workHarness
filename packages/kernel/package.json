@@ -15,5 +15,9 @@
     "@wh/platform": "workspace:*",
     "@wh/runs": "workspace:*",
     "commander": "^15.0.0"
-  }
+  },
+  "files": [
+    "dist",
+    "src"
+  ]
 }

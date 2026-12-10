@@ -120,7 +120,7 @@ export class AcpSession {
       this.#sessionId = sessionId
       this.options.onSession(sessionId)
 
-      await rpc.request('session/set_mode', { sessionId, modeId: mode })
+      await this.#setMode(sessionId, mode)
       await rpc.request('session/set_config_option', {
         sessionId,
         configId: 'model',
@@ -129,6 +129,30 @@ export class AcpSession {
     } catch (error) {
       await rpc.close()
       throw error
+    }
+  }
+
+  /**
+   * 真机（Linux）上 `set_mode` 会偶发 `mode not found`：配置明明在，刚建好的会话却还没挂上
+   * 那批 agent。设不上不算致命 —— `default_agent` 已经是同一档，重试几次不行就记一笔继续，
+   * 总比整轮直接失败强。
+   */
+  async #setMode(sessionId: string, mode: string): Promise<void> {
+    const rpc = this.#rpc
+    if (rpc === null) return
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await rpc.request('session/set_mode', { sessionId, modeId: mode })
+        return
+      } catch (error) {
+        if (attempt >= 3) {
+          this.options.log(
+            `[acp] 切档失败，沿用 default_agent ${mode}：${(error as Error).message}`,
+          )
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt * 250))
+      }
     }
   }
 

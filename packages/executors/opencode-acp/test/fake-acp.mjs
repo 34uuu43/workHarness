@@ -3,6 +3,7 @@
 import { appendFileSync } from 'node:fs'
 
 const mode = process.env.FAKE_MODE ?? 'ok'
+let setModeCalls = 0
 // 判"越界"的路径得跟平台对得上：Linux 上 `C:\Windows\nope` 没有盘符，会被当成相对路径放行。
 const outside = process.env.FAKE_OUTSIDE ?? 'C:\\Windows\\nope'
 const logFile = process.env.WH_FAKE_LOG
@@ -43,7 +44,19 @@ async function handle(message) {
     send({ id: message.id, result: { sessionId: message.params.sessionId, configOptions: [] } })
     return
   }
-  if (message.method === 'session/set_mode' || message.method === 'session/set_config_option') {
+  if (message.method === 'session/set_mode') {
+    // 真机在 Linux 上偶发这条：会话刚建好、agent 还没挂上。头一次先拒，逼执行器重试。
+    if (mode === 'flaky-mode' && setModeCalls++ === 0) {
+      send({
+        id: message.id,
+        error: { code: -32602, message: 'Invalid params: mode not found: wh-node' },
+      })
+      return
+    }
+    send({ id: message.id, result: {} })
+    return
+  }
+  if (message.method === 'session/set_config_option') {
     send({ id: message.id, result: {} })
     return
   }

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
@@ -19,8 +20,16 @@ export function nativeJob(): NativeJob | null {
   }
   try {
     const require = createRequire(import.meta.url)
-    const path = fileURLToPath(new URL('../build/Release/wh_job.node', import.meta.url))
-    cached = require(path) as NativeJob
+    // 开发态从 `src/` 跑，打包后从 `dist/src/` 跑，两处都要能找着。
+    const candidates = ['../build/Release/wh_job.node', '../../build/Release/wh_job.node'].map(
+      (rel) => fileURLToPath(new URL(rel, import.meta.url)),
+    )
+    const found = candidates.find((path) => existsSync(path))
+    if (found === undefined) {
+      cached = null
+      return cached
+    }
+    cached = require(found) as NativeJob
   } catch {
     cached = null
   }

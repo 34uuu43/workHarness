@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
 
@@ -41,3 +42,83 @@ jobs:
         run: pnpm exec tsx packages/kernel/src/cli.ts graph lint graphs
       - name: 装配冒烟
         run: pnpm exec tsx packages/kernel/src/cli.ts boot
+
+  # 出件。tag 上真出；PR 上只跑一遍确认打包脚本没坏（自检会真跑 doctor）。
+  package:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32-x64
+          - os: ubuntu-latest
+            platform: linux-x64
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.10.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # NSIS 不在 runner 的必定项里，装一次免得安装器静默缺席。
+      - if: matrix.platform == 'win32-x64'
+        run: choco install nsis -y --no-progress
+      - name: 打包
+        run: node scripts/package.mjs --platform ${{ matrix.platform }}
+      - name: 产物收口
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            out/${{ matrix.platform }}/*.zip
+            out/${{ matrix.platform }}/*.tar.gz
+            out/${{ matrix.platform }}/*.exe
+            out/${{ matrix.platform }}/install.sh
+            out/${{ matrix.platform }}/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      # 三个包各自先按自己的 SHA256SUMS 验一遍，再合成总表。
+      - name: 校验产物
+        run: |
+          set -eu
+          cd artifacts
+          for dir in */; do
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+          done
+          cat */SHA256SUMS > SHA256SUMS
+      - name: 版本对得上
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version=$(node -p "require('./package.json').version") || true
+          test "$TAG" = "v$version" || { echo "tag $TAG 与 package.json 版本 v$version 不一致"; exit 1; }
+      - name: 发版
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          cd artifacts
+          gh release create "$TAG" --title "$TAG" --generate-notes \
+            SHA256SUMS */*.zip */*.tar.gz */*.exe
