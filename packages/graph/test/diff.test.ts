@@ -49,6 +49,7 @@ describe('三层 diff', () => {
   it('节点增删各自成条，带 id', () => {
     const added = diffGraphs(graph(), graph({ nodes: [node('root'), node('extra')] }))
     expect(added).toMatchObject([{ layer: 'node', kind: 'node-add', node: 'extra' }])
+    expect(added[0]?.path).toBe('nodes[1].id')
 
     const gone = diffGraphs(graph(), graph({ nodes: [] }))
     expect(gone).toMatchObject([{ layer: 'node', kind: 'node-remove', node: 'root' }])
