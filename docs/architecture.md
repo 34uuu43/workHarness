@@ -86,7 +86,7 @@ data/
 ```yaml
 id: research
 version: 4
-extends: research@3
+extends: research@3#9f2c1a4b7d8e
 schemaVersion: 1
 
 nodes:
@@ -167,13 +167,19 @@ nodes:
 - 工具调用被权限拒掉后模型常直接收尾（真机实测），执行器会在这一轮结束时重开进程、`session/load` 接回原会话补一句「换别的办法做完并写 summary」，只补一次。代价是一次拒绝多一轮 token，换拒掉一条命令不毁整个节点。
 - run 收尾时对整棵 `runs/<runId>` 做一次 `resetTree`（`icacls /reset /t`）并对 `cas/` 解封，把 ACL 拆掉，否则临时目录删不干净——不是每节点一次。
 
+### 2.7 改版：继承、迁移对账、冻结包回归
+
+图会改，且必须改得可审、可验。`extends` 只继承差异（按字段深合并、删除要 `removed: true`），父版用编译后哈希钉住，每次 +1 必须配一份结构化迁移文件，与 `graph diff` 对账到"每条差异都被记过、理由非空"。合并完看不出全貌，所以 `graph show` 与合并同批存在。
+
+改坏没改坏由真跑决定：fixture 录下当时那包输入，回归拿冻结包把节点重放一遍，再按产物契约（路径、上限、非空、多余文件）判。比对的是契约满足，不是文字相等。细则与不承诺见 ADR-0008。
+
 ## 3. 仓库结构
 
 ```
 packages/
   contracts/     # ★ 纯类型：Executor / RunEvent / Node / ContextPack / NodeState / Gate / Skill
   kernel/        # Cordis 引导、profile 装配、服务注册、执行器注册表
-  graph/         # DSL 校验、父链与深度、输入边物化、lint 规则（版本与迁移未做）
+  graph/         # DSL 校验、父链与深度、输入边物化、lint 规则、版本合并与迁移对账（ADR-0008）
   runs/          # node 状态机、board、pack 冻结、摘要校验、CAS、spawn 控制器、调度器
   triggers/      # cron / at / watch / webhook / event（计划）
   sandbox/       # job object 围栏、NTFS 写保护 ACL、spawn 选项；无绑定时降级 taskkill/进程组
@@ -199,6 +205,7 @@ skills/ plugins/ # 计划
 8. **预算硬上限**：`wallMs` 由调度器定时 `cancel` 硬收；token 在 `usage` 事件到达时判（一轮结束才拿到数，只能事后判死、掐不了中途）；`diskBytes` 目前只在 lint 校验，运行期还没量。
 9. **深度降权**：越深权限越窄，深度上限 4。
 10. skill/plugin 安装必须来源可溯（锁定 + 校验和 + provenance），禁 `latest`。
+11. **图只升版、不静默改**：更低版本被下一版的 `extends` 内容哈希钉住，改父版必须重钉（`--repin`）或再升一版；每升一版配一份与 diff 对账得上的迁移文件。
 
 ## 5. 执行器契约
 

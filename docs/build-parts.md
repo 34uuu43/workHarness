@@ -16,9 +16,24 @@
 10. ~~运行期宿主节点：`join`/`tool` 拼 inbox 写 summary、`launchSpawned` 把子节点挂进同一调度器、cancel 回传终态~~（已完成；`join`/`tool` 零 token、不占会话）
 11. ~~参考图跑通~~（已完成；真模型下参考图连跑 3 次全 `succeeded`，`web` 产物只有 `summary.md`，`inbox` 在 run 中被 ACL 拒写）
 
+M2（ADR-0008）。顺序即依赖：没有版本寻址就谈不上继承，没有 diff 就没有迁移对账，没有冻结包就没有回归。
+
+12. ADR-0008 落文档 + 本表续写（已完成，纯文档）
+13. schema 表化：`packages/graph/src/schema/v1.ts` 单一来源、`graph schema [--json]`、`docs/graph-schema.md` 由脚本生成、覆盖率测试（每个字段必须有规则或标为透传）；shape/structure 改从表取
+14. 版本寻址：`<id>@<N>`、缺省取最高版、`graph next`（pin + 迁移存根）/`--repin`、`extends-pin-drift`、board `run-start` 记 `graphSha`；`graphFile()` 不再硬编 `v1.yaml`
+15. `extends` 合并 + 溯源定位 + `graph show`：`removed: true`、按 key 深合并、数组整体替换、合并后全规则重跑、findings 定位回原文件
+16. diff 引擎 + `graph diff <a> <b>`：三层分类、`--json`、有差异退出码 1
+17. 迁移校验：`v<N>.migration.yaml` 规则域 `migration`，与 16 共用引擎；存在性、from/to、覆盖不重不漏、kind 匹配、reason 非空、增删节点单独成条
+18. fixture：`fixtures record`（从真跑 run 拷字节）、`fixtures check`（哈希、孤儿、输入边漂移）
+19. 回归：`SchedulerOptions.frozen`、`regression <id>@<N>`（复用 `commitOutputs` 比对、报告、`--require-all`、`--jobs`）
+20. 参考图 v1→v2 真机验收 + `docs/graph-versioning.md` + CI 接线（`verify` 内按改动面跑、`graph-gate-check.mjs` 自证）
+
 约束：
 
 - 4 之前不写执行器；6 之前不接真模型。
 - 降权靠 `mode`，围栏靠 job，写保护靠 ACL —— 三者都不许用提示词代替。
 - 每件都必须能在**非 git 目录**下从零跑一次。
 - `share: level` 最后做，它要在已经只读的墙上开洞。
+- 12 之后一次只合一件：版本链、diff、迁移、回归各自能单独回滚。
+- 15 的 `graph show` 与合并同批：没有 show，深合并就是黑盒，不许只合合并。
+- 回归比对只看契约，不许引入"文字必须一样"的断言；要查文字就用 fixture 的 `must_contain`，逐条写明。
