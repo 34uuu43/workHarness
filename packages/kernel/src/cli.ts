@@ -14,6 +14,7 @@ import {
 } from '@wh/contracts'
 import { AcpExecutor, checkModel } from '@wh/executor-acp'
 import { compileFile, formatReport, lintDir, lintFile } from '@wh/graph'
+import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
 import {
   boardPath,
   Cas,
@@ -30,6 +31,22 @@ import { boot } from './app.ts'
 import { doctor } from './doctor.ts'
 
 const program = new Command('harness').description('上下文包工作流执行器').version('0.0.0')
+
+/** 本平台真要用到的沙箱能力；矩阵里没有的当场报错。 */
+const sandboxFeatures = (): Feature[] =>
+  process.platform === 'win32' ? ['sandbox.job', 'sandbox.acl', 'sandbox.pwsh'] : ['sandbox.bash']
+
+program.hook('preAction', async (_program, action) => {
+  const info = detect(process.platform, process.arch)
+  const name = action.name()
+  // doctor 自己会报告平台问题，不让它被这句拦在半路。
+  if (name === 'doctor') return
+  const features: Feature[] = ['cli', ...sandboxFeatures()]
+  if (name === 'run' || name === 'resume') features.push('executor.opencode-acp')
+  assertSupported(info, features)
+  const home = resolveHome()
+  await seedGraphs(home, (line) => console.log(line))
+})
 
 program
   .command('doctor')
@@ -58,10 +75,10 @@ const graph = program.command('graph').description('图定义：脚手架与静�
 
 graph
   .command('new <id>')
-  .description('在 graphs/<id>/v1.yaml 生成一张空图')
+  .description('在 <data>/graphs/<id>/v1.yaml 生成一张空图')
   .option('--force', '已存在时覆盖')
   .action(async (id: string, opts: { force?: boolean }) => {
-    const dir = resolve('graphs', id)
+    const dir = join(resolveHome().graphs, id)
     const file = join(dir, 'v1.yaml')
     if (existsSync(file) && opts.force !== true) {
       console.error(`已存在：${file}（加 --force 覆盖）`)
@@ -79,7 +96,7 @@ graph
   .description('静态检查图：契约、包限额、输入边、深度与规模')
   .option('--json', '输出 JSON，便于 CI 消费')
   .action(async (paths: string[], opts: { json?: boolean }) => {
-    const targets = paths.length > 0 ? paths : ['graphs']
+    const targets = paths.length > 0 ? paths : [resolveHome().graphs]
     const all = []
     let ok = true
 
@@ -138,10 +155,14 @@ const guard = (fn: () => Promise<void>) => async (): Promise<void> => {
 
 const graphFile = (raw: string): string => {
   if (existsSync(raw)) return raw
-  const byId = join('graphs', raw, 'v1.yaml')
+  const byId = join(resolveHome().graphs, raw, 'v1.yaml')
   if (existsSync(byId)) return byId
-  throw new Error(`找不到图：${raw}（既不是文件，也没有 graphs/${raw}/v1.yaml）`)
+  throw new Error(`找不到图：${raw}（既不是文件，也没有 ${resolveHome().graphs}\\${raw}\\v1.yaml）`)
 }
+
+/** `--data` 缺省走安装态的数据根；给了就按给定路径（测试与探针要用）。 */
+const dataRootOf = (raw: string | undefined): string =>
+  raw === undefined ? resolveHome().data : resolve(raw)
 
 interface RunOptions {
   readonly data?: string
@@ -276,7 +297,7 @@ function watchGates(scheduler: Scheduler, yes: boolean): { readonly stop: () => 
 
 async function runGraph(file: string | null, opts: RunOptions, resume?: RunContext): Promise<void> {
   const graph = resume?.graph ?? (await compileFile(file ?? graphFile('')))
-  const dataRoot = resolve(opts.data ?? 'data')
+  const dataRoot = dataRootOf(opts.data)
   // resume 追加到原 run：board、节点目录、产物都留在同一处，回放才对得上账。
   const runId = resume?.runId ?? newRunId()
   const cas = new Cas(casRoot(dataRoot))
@@ -357,7 +378,7 @@ async function runGraph(file: string | null, opts: RunOptions, resume?: RunConte
 program
   .command('run <graph>')
   .description('跑一张图（文件路径或 graphs/<id>）')
-  .option('--data <dir>', '数据根目录', 'data')
+  .option('--data <dir>', '数据根目录')
   .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
   .option('--provider <file>', 'provider JSON 文件（name / baseURL / models），写进节点配置')
   .option(
@@ -373,7 +394,7 @@ program
 program
   .command('resume <runId>')
   .description('按旧 run 的 spawn 日志重放一张图（入参需重新给）')
-  .option('--data <dir>', '数据根目录', 'data')
+  .option('--data <dir>', '数据根目录')
   .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
   .option('--provider <file>', 'provider JSON 文件（name / baseURL / models），写进节点配置')
   .option(
@@ -386,7 +407,7 @@ program
   .option('--json', '收尾时输出 JSON')
   .action((raw: string, opts: RunOptions) =>
     guard(async () => {
-      const dataRoot = resolve(opts.data ?? 'data')
+      const dataRoot = dataRootOf(opts.data)
       const old = raw as RunId
       const lines = await readBoard(dataRoot, old)
       if (lines.length === 0) throw new Error(`run 不存在：${raw}`)
@@ -394,7 +415,7 @@ program
       if (start === undefined) throw new Error(`board 里没有 run-start：${raw}`)
       const ref = start.event.kind === 'run-start' ? start.event.graph : undefined
       if (ref === undefined) throw new Error('取不到图引用')
-      const file = join('graphs', ref.id, `v${ref.version}.yaml`)
+      const file = join(resolveHome().graphs, ref.id, `v${ref.version}.yaml`)
       if (!existsSync(file)) throw new Error(`图文件不在：${file}`)
       await runGraph(null, opts, { dataRoot, runId: old, graph: await compileFile(file) })
     })(),
@@ -403,11 +424,11 @@ program
 program
   .command('board <runId>')
   .description('按行打印 board')
-  .option('--data <dir>', '数据根目录', 'data')
+  .option('--data <dir>', '数据根目录')
   .option('--json', '原样输出 JSONL')
   .action((raw: string, opts: { data?: string; json?: boolean }) =>
     guard(async () => {
-      const dataRoot = resolve(opts.data ?? 'data')
+      const dataRoot = dataRootOf(opts.data)
       const lines = await readBoard(dataRoot, raw as RunId)
       if (opts.json === true) {
         for (const line of lines) console.log(JSON.stringify(line))
@@ -431,11 +452,11 @@ program
 program
   .command('trace <runId> <node>')
   .description('看一个节点：状态事件、brief、日志')
-  .option('--data <dir>', '数据根目录', 'data')
+  .option('--data <dir>', '数据根目录')
   .option('--show <what>', '附加内容：pack')
   .action((raw: string, rawNode: string, opts: { data?: string; show?: string }) =>
     guard(async () => {
-      const dataRoot = resolve(opts.data ?? 'data')
+      const dataRoot = dataRootOf(opts.data)
       const node = rawNode as NodeId
       const lines = await readBoard(dataRoot, raw as RunId)
       for (const line of lines) {

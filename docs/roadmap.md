@@ -40,8 +40,10 @@
 
 ## M1.5 分发与平台（可与 M1 并行）
 
+方案与验收步骤见 `docs/distribution.md`。
+
 - [ ] `app/` + `data/` 目录布局与启动器（ADR-0002）
-- [ ] 平台能力表与不支持即报错
+- [x] 平台能力表与不支持即报错：`run`/`resume` 断言 `executor.opencode-acp` + 本平台 `sandbox.*`，其它命令断言 `cli` + `sandbox.*`；平台不在矩阵报 `unsupported-platform`；`doctor` 不打拦截、只报告，并打印 dsh-native 在 arm64 关闭
 - [ ] win-x64 NSIS 安装器；linux-x64/arm64 `tar.gz` + `harness` 启动脚本
 - [ ] CI 三平台出件矩阵 + SHA256SUMS
 - **验收**：三平台各装一次能跑参考图；arm64 上 `dsh-native` 关闭且给出明确提示；升级后 `data/` 完好。
