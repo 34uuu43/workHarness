@@ -2,6 +2,8 @@ name: probe-net
 
 on:
   workflow_dispatch:
+  push:
+    branches: [probe/ci-net]
 
 jobs:
   probe:
