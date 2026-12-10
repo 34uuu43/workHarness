@@ -1,10 +1,8 @@
 import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { report } from '@wh/platform'
 import type { PlatformInfo } from '@wh/platform'
-import { detect } from '@wh/platform'
-
-const ROOT_PKG = new URL('../../../package.json', import.meta.url)
+import { detect, resolveHome } from '@wh/platform'
 
 export interface DoctorReport {
   readonly ok: boolean
@@ -12,7 +10,7 @@ export interface DoctorReport {
   readonly problems: readonly string[]
 }
 
-/** 只读诊断：内核版本、平台矩阵、已注册执行器、锁定的 dsh 包。 */
+/** 只读诊断：内核版本、平台矩阵、安装根、已注册执行器、锁定的 dsh 包。 */
 export async function doctor(
   info: PlatformInfo = detect(process.platform, process.arch),
 ): Promise<DoctorReport> {
@@ -28,12 +26,26 @@ export async function doctor(
     problems.push((error as Error).message)
   }
 
+  // dsh-native 还没实现（M5）；arm64 上矩阵是 needs-verify / no，先明确说关着。
+  if (info.key === 'linux-arm64' || info.key === 'win32-arm64') {
+    lines.push('dsh-native：关闭（arm64 未验，M5 再谈）')
+  }
+
+  try {
+    const home = resolveHome()
+    lines.push(`安装根 ${home.home}${home.installed ? '' : '（源码直跑）'}`)
+    lines.push(`数据根 ${home.data}`)
+    lines.push(`图目录 ${home.graphs}`)
+  } catch (error) {
+    problems.push((error as Error).message)
+  }
+
   if (Number(process.versions.node.split('.')[0]) < 22) {
     problems.push('需要 Node >= 22')
   }
 
   try {
-    const pkg = JSON.parse(await readFile(fileURLToPath(ROOT_PKG), 'utf8')) as {
+    const pkg = JSON.parse(await readFile(join(resolveHome().app, 'package.json'), 'utf8')) as {
       version?: string
       dependencies?: Record<string, string>
     }
