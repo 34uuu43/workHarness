@@ -1,21 +1,31 @@
 name: probe-net
 
+# 手工诊断：当前环境能不能连到 provider。默认探内网地址，可用 url 覆盖。
 on:
   workflow_dispatch:
-  push:
-    branches: [probe/ci-net]
+    inputs:
+      url:
+        description: provider 根地址
+        required: false
+        default: http://10.20.1.12:8000
 
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: 托管 runner 能不能到内网 provider
+      - name: 探 provider
+        env:
+          URL: ${{ inputs.url }}
         run: |
-          echo "runner 出口 IP：$(curl -sS -m 10 https://ifconfig.me || echo 取不到)"
-          if timeout 6 bash -c 'cat < /dev/null > /dev/tcp/10.20.1.12/8000'; then
-            echo "tcp 8000: 通"
+          echo "runner：${{ runner.os }} / ${{ runner.name }}"
+          echo "出口 IP：$(curl -sS -m 10 https://ifconfig.me || echo 取不到)"
+          host=$(echo "$URL" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
+          port=$(echo "$URL" | sed -E 's#^[a-z]+://[^/:]+:([0-9]+).*#\1#')
+          [ "$port" = "$URL" ] && port=443
+          if timeout 6 bash -c "cat < /dev/null > /dev/tcp/$host/$port"; then
+            echo "tcp $host:$port 通"
           else
-            echo "tcp 8000: 不通"
+            echo "tcp $host:$port 不通"
           fi
           curl -sS -m 8 -o /dev/null -w 'http=%{http_code} 用时=%{time_total}s\n' \
-            http://10.20.1.12:8000/v1/models || echo "curl 失败：$?"
+            "$URL/v1/models" || echo "curl 失败：$?"
