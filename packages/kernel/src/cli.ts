@@ -18,6 +18,8 @@ import {
   asArray,
   asRecord,
   compileFile,
+  diffGraphs,
+  formatDiff,
   formatReport,
   graphPath,
   graphDir,
@@ -169,6 +171,37 @@ graph
         for (const problem of problems) console.log(`  ${problem}`)
         process.exitCode = 1
       }
+    })(),
+  )
+
+graph
+  .command('diff <a> <b>')
+  .description('三层比对两版图（图级/节点/节点内），有差异退出码 1')
+  .option('--json', '输出 JSON，迁移对账吃这个')
+  .action((a: string, b: string, opts: { json?: boolean }) =>
+    guard(async () => {
+      const root = resolveHome().graphs
+      const left = await compileChecked(graphFile(a), root)
+      const right = await compileChecked(graphFile(b), root)
+      const items = diffGraphs(left, right)
+
+      if (opts.json === true) {
+        console.log(
+          JSON.stringify(
+            {
+              a: { id: left.id, version: left.version },
+              b: { id: right.id, version: right.version },
+              items,
+            },
+            null,
+            2,
+          ),
+        )
+      } else {
+        console.log(`${left.id}@${left.version} → ${right.id}@${right.version}`)
+        console.log(formatDiff(items))
+      }
+      if (items.length > 0) process.exitCode = 1
     })(),
   )
 

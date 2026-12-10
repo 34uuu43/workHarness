@@ -55,7 +55,7 @@
 - [x] schema v1 表化：单一字段表 + 生成文档 + 覆盖率测试，`schemaVersion` 升版留 `MIGRATIONS` 钩子（M2 本身不升）。已落地：75 条字段各带校验方、9 条透传须写理由，`graph schema --json`、`docs/graph-schema.md` 由表生成、CI `schema:check` 防漂移
 - [x] 版本寻址与 pin：`<id>@<N>`、缺省最高版、`graph next`/`--repin`、父版被改报 `extends-pin-drift`、`run-start` 记 `graphSha`。已落地：合并按 key 深合并、数组整体替换、`nodes` 按 id，合并后全规则重跑
 - [x] `extends` 深合并 + 溯源定位 + `graph show`（合并后全规则重跑，findings 指回原文件）。已落地：`removed: true` 删父版节点，来源表按文件与行号落点，`show` 打给人看、`--json` 给机器
-- [ ] `graph diff` 三层分类输出（图/节点/节点内），`--json`，有差异退出码 1
+- [x] `graph diff` 三层分类输出（图/节点/节点内），`--json`，有差异退出码 1。已落地：键序不参与判等，`items[].path` 直接给迁移对账
 - [ ] 迁移文件校验：与 diff 共用引擎，覆盖不重不漏、kind 匹配、理由非空
 - [ ] fixtures 录制与确定性检查；`regression <id>@<N>` 用冻结包单节点重放、按产物契约比对
 - **验收**：把 `_reference` 从 v1 升到 v2（改一个 prompt 与一个 `outputs[].maxBytes`），`graph lint` 通过、迁移对账无缺漏、真模型回归全绿；CI 里塞未知字段与删迁移条目各拒一次（`scripts/graph-gate-check.mjs` 自证）。<br>真模型回归进 `verify (ubuntu-latest)`（既有的 required check），按 `origin/main...HEAD` 改到的图逐张跑；缺 provider secret 时降级为只跑确定性部分并告警。**已知前提**：runner 要连得到 provider，内网地址不通得换公网端点或加隧道。**已知洞**：契约满足不等于质量没退化，文字退化只能靠 fixture 的 `must_contain` 与人工看 summary。
