@@ -85,6 +85,7 @@ changes:
 - `kind` 必须与 diff 分类一致（`migration-kind-mismatch`）。
 - `reason` 非空（`migration-no-reason`）。
 - 节点增删必须各自成条，不能拿字段条目代替。
+- `version` 与 `extends` 每版必变，不必单独成条（对账时先滤掉）。
 
 `kind` 取值即 diff 分类：`node-add` `node-remove` `prompt` `output` `input` `edge` `budget` `gate` `retry` `executor` `kind-change` `text` `trigger` `concurrency` `graph-budget` `graph-input` `meta`。
 

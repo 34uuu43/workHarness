@@ -24,6 +24,27 @@ export type DiffKind =
 
 export type DiffLayer = 'graph' | 'node' | 'field'
 
+/** 全部 kind；迁移文件只许用这套词。 */
+export const DIFF_KINDS: ReadonlySet<DiffKind> = new Set<DiffKind>([
+  'node-add',
+  'node-remove',
+  'prompt',
+  'output',
+  'input',
+  'edge',
+  'budget',
+  'gate',
+  'retry',
+  'executor',
+  'kind-change',
+  'text',
+  'trigger',
+  'concurrency',
+  'graph-budget',
+  'graph-input',
+  'meta',
+])
+
 export interface DiffItem {
   readonly layer: DiffLayer
   /** 规范化路径：节点写成它在**自己那一侧**的下标。 */

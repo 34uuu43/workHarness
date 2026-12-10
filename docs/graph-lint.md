@@ -5,33 +5,36 @@
 
 ## 规则
 
-| 域          | code                                                                                                                                                                   | 级别  | 拦什么                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------------------------------------------------------ |
-| `shape`     | `unknown-field`                                                                                                                                                        | error | 拼错字段名，嵌套层也查。宁可报错不静默丢字段                 |
-| `schema`    | `bad-type` / `bad-enum`                                                                                                                                                | error | 字段类型或取值不在表里（表见 `docs/graph-schema.md`）        |
-| `schema`    | `bad-schema`                                                                                                                                                           | error | `schemaVersion` 高于本程序，或缺对应迁移器                   |
-| `structure` | `missing-field` / `not-object` / `bad-version` / `bad-on-failure` / `bad-budget`                                                                                       | error | 图头字段缺失或类型错                                         |
-| `structure` | `bad-id` / `dup-id` / `bad-kind` / `bad-parent` / `self-parent` / `unknown-parent` / `cycle`                                                                           | error | 节点 id 与父子关系坏                                         |
-| `structure` | `too-deep`                                                                                                                                                             | error | 超过深度 4                                                   |
-| `structure` | `bad-trigger` / `empty-trigger` / `bad-concurrency` / `bad-input` / `dup-input`                                                                                        | error | 触发器、并发、图级入参非法                                   |
-| `structure` | `no-nodes` / `too-many-nodes`                                                                                                                                          | error | 空图 / 静态节点已超 500                                      |
-| `structure` | `node-budget-tight`                                                                                                                                                    | warn  | 静态节点超 100，审阅开始变贵                                 |
-| `structure` | `session-budget-high`                                                                                                                                                  | warn  | 并发会话超本机默认 4                                         |
-| `structure` | `bad-need` / `unknown-need` / `self-need` / `need-parent`                                                                                                              | error | needs 类型错、指向不存在、指向自己、漏直系父                 |
-| `contract`  | `required`+`missing-contract` / `empty-field` / `empty-boundaries` / `empty-boundary` / `bad-tools` / `bad-tool`                                                       | error | 契约四段缺失或工具非法                                       |
-| `contract`  | `output`+`no-outputs` / `bad-output` / `bad-path` / `dup-path` / `bad-media-type` / `bad-max-bytes` / `no-summary`                                                     | error | 产物缺失、路径逃出 out/、没有 summary.md                     |
-| `contract`  | `budget`+`bad-budget` / `retry`+`bad-retry`                                                                                                                            | error | 节点预算、重试非法                                           |
-| `edge`      | `node`+`no-executor` / `no-tool` / `bad-gate` / `bad-share`                                                                                                            | error | 节点缺执行器或工具、闸门或共享档非法                         |
-| `edge`      | `input`+`no-from` / `bad-from-kind` / `unknown-graph-input` / `unknown-node` / `no-path` / `undeclared-path` / `not-needed` / `bad-alias` / `bad-inputs` / `bad-input` | error | 输入边指向不存在或没声明的东西，或没在 needs 点名            |
-| `edge`      | `join`+`join-too-few`                                                                                                                                                  | error | join 少于两条节点输入                                        |
-| `pack`      | `alias`+`alias-collision` / `size`+`too-many-files` / `size`+`too-many-bytes`                                                                                          | error | 落点重名（含按源名推导出来的重名）、包超 24 文件或 256 KB    |
-| `pack`      | `alias-derived`                                                                                                                                                        | warn  | 多条输入没写 `as`，静态期无法查冲突                          |
-| `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                | warn  | 正文提到没递进来，或递进来正文没提                           |
-| `version`   | `extends`+`bad-extends` / `extends-version` / `extends-missing` / `extends-id-mismatch` / `extends-pin-drift` / `extends-cycle` / `extends-too-long`                   | error | 父版引用写错、版本不接父版 +1、父版不在或被改、成环、超 8 层 |
-| `version`   | `extends`+`extends-unresolved`                                                                                                                                         | warn  | 没给 graphs 根，`extends` 按未合并处理                       |
-| `version`   | `removed`+`removed-without-extends` / `removed-unknown` / `removed-extra`                                                                                              | error | 没继承就写删除、删父版没有的节点、删除时还带别的键           |
-| `version`   | `removed`+`removed-not-true`                                                                                                                                           | warn  | `removed` 写的不是 `true`，不会真的删                        |
-| `version`   | `layout`+`dir-id-mismatch`                                                                                                                                             | error | 图 `id` 与 `graphs/<id>/` 目录名不一致（允许 `_` 前缀）      |
+| 域          | code                                                                                                                                                                   | 级别  | 拦什么                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------- |
+| `shape`     | `unknown-field`                                                                                                                                                        | error | 拼错字段名，嵌套层也查。宁可报错不静默丢字段                                            |
+| `schema`    | `bad-type` / `bad-enum`                                                                                                                                                | error | 字段类型或取值不在表里（表见 `docs/graph-schema.md`）                                   |
+| `schema`    | `bad-schema`                                                                                                                                                           | error | `schemaVersion` 高于本程序，或缺对应迁移器                                              |
+| `structure` | `missing-field` / `not-object` / `bad-version` / `bad-on-failure` / `bad-budget`                                                                                       | error | 图头字段缺失或类型错                                                                    |
+| `structure` | `bad-id` / `dup-id` / `bad-kind` / `bad-parent` / `self-parent` / `unknown-parent` / `cycle`                                                                           | error | 节点 id 与父子关系坏                                                                    |
+| `structure` | `too-deep`                                                                                                                                                             | error | 超过深度 4                                                                              |
+| `structure` | `bad-trigger` / `empty-trigger` / `bad-concurrency` / `bad-input` / `dup-input`                                                                                        | error | 触发器、并发、图级入参非法                                                              |
+| `structure` | `no-nodes` / `too-many-nodes`                                                                                                                                          | error | 空图 / 静态节点已超 500                                                                 |
+| `structure` | `node-budget-tight`                                                                                                                                                    | warn  | 静态节点超 100，审阅开始变贵                                                            |
+| `structure` | `session-budget-high`                                                                                                                                                  | warn  | 并发会话超本机默认 4                                                                    |
+| `structure` | `bad-need` / `unknown-need` / `self-need` / `need-parent`                                                                                                              | error | needs 类型错、指向不存在、指向自己、漏直系父                                            |
+| `contract`  | `required`+`missing-contract` / `empty-field` / `empty-boundaries` / `empty-boundary` / `bad-tools` / `bad-tool`                                                       | error | 契约四段缺失或工具非法                                                                  |
+| `contract`  | `output`+`no-outputs` / `bad-output` / `bad-path` / `dup-path` / `bad-media-type` / `bad-max-bytes` / `no-summary`                                                     | error | 产物缺失、路径逃出 out/、没有 summary.md                                                |
+| `contract`  | `budget`+`bad-budget` / `retry`+`bad-retry`                                                                                                                            | error | 节点预算、重试非法                                                                      |
+| `edge`      | `node`+`no-executor` / `no-tool` / `bad-gate` / `bad-share`                                                                                                            | error | 节点缺执行器或工具、闸门或共享档非法                                                    |
+| `edge`      | `input`+`no-from` / `bad-from-kind` / `unknown-graph-input` / `unknown-node` / `no-path` / `undeclared-path` / `not-needed` / `bad-alias` / `bad-inputs` / `bad-input` | error | 输入边指向不存在或没声明的东西，或没在 needs 点名                                       |
+| `edge`      | `join`+`join-too-few`                                                                                                                                                  | error | join 少于两条节点输入                                                                   |
+| `pack`      | `alias`+`alias-collision` / `size`+`too-many-files` / `size`+`too-many-bytes`                                                                                          | error | 落点重名（含按源名推导出来的重名）、包超 24 文件或 256 KB                               |
+| `pack`      | `alias-derived`                                                                                                                                                        | warn  | 多条输入没写 `as`，静态期无法查冲突                                                     |
+| `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                | warn  | 正文提到没递进来，或递进来正文没提                                                      |
+| `version`   | `extends`+`bad-extends` / `extends-version` / `extends-missing` / `extends-id-mismatch` / `extends-pin-drift` / `extends-cycle` / `extends-too-long`                   | error | 父版引用写错、版本不接父版 +1、父版不在或被改、成环、超 8 层                            |
+| `version`   | `extends`+`extends-unresolved`                                                                                                                                         | warn  | 没给 graphs 根，`extends` 按未合并处理                                                  |
+| `version`   | `removed`+`removed-without-extends` / `removed-unknown` / `removed-extra`                                                                                              | error | 没继承就写删除、删父版没有的节点、删除时还带别的键                                      |
+| `version`   | `removed`+`removed-not-true`                                                                                                                                           | warn  | `removed` 写的不是 `true`，不会真的删                                                   |
+| `version`   | `layout`+`dir-id-mismatch`                                                                                                                                             | error | 图 `id` 与 `graphs/<id>/` 目录名不一致（允许 `_` 前缀）                                 |
+| `migration` | `file`+`migration-missing` / `migration-bad` / `migration-from-to` / `migration-empty`                                                                                 | error | 第二版起缺迁移文件、文件写坏、`from`/`to` 不接上下版、有改动却空着                      |
+| `migration` | `entry`+`migration-bad-path` / `migration-duplicate` / `migration-bad-kind` / `migration-no-reason` / `migration-kind-mismatch` / `migration-extra`                    | error | 条目缺 `path`、重复、词表外的 `kind`、没写理由、`kind` 与 diff 分类不符、写了没变的路径 |
+| `migration` | `coverage`+`migration-uncovered`                                                                                                                                       | error | 两版之间改了但迁移文件没逐条写（指回图文件那一行）                                      |
 
 error 阻塞合入；warn 只打印。
 
@@ -66,6 +69,26 @@ finding 指回真正的来源文件：父版字段的问题落在父版那一行
 `graph diff <a> <b>` 固定三层：图级（`trigger`、`concurrency`、`budget`、`onFailure`、`inputs`、`title`、`description`）、节点增删（`node-add` / `node-remove`）、节点内（契约归 `prompt`、输入边归 `input`/`edge`、产物归 `output`，其余按字段归类）。空差异退出码 0，有差异 1。
 
 `--json` 的 `items[].path` 就是迁移文件要写的规范化路径，迁移校验与这里共用同一个引擎，不会各说各话。键序不参与判等。
+
+### 迁移文件
+
+第二版起 `graphs/<id>/v<N>.migration.yaml` 必填，逐条写清这一版相对上一版改了什么：
+
+```yaml
+from: 1
+to: 2
+changes:
+  - path: nodes[0].contract.objective
+    kind: prompt
+    reason: 收窄到只在近 3 天
+  - path: nodes[2]
+    kind: node-remove
+    reason: 并入 digest
+```
+
+`path` 用 `graph diff --json` 的规范化路径。diff 出的每条必须被一条且仅一条条目覆盖（`migration-uncovered`），多写没变的路径报 `migration-extra`，重复报 `migration-duplicate`。`kind` 必须是 diff 的分类之一且与实际情况一致（`migration-kind-mismatch`），`reason` 不能空。节点增删各自成条，`node-remove` 不能拿字段条目代替。
+
+`version` 与 `extends` 每版都跟着变，不必单独写条目。
 
 ## 字段表就是规则源
 

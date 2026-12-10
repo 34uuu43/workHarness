@@ -1,4 +1,4 @@
-import type { Document } from 'yaml'
+import type { Document, LineCounter } from 'yaml'
 
 export type Level = 'error' | 'warn'
 
@@ -16,6 +16,16 @@ export interface Finding {
   readonly detail?: Readonly<Record<string, unknown>>
 }
 
+export type Report = (
+  rule: string,
+  level: Level,
+  code: string,
+  path: readonly (string | number)[],
+  message: string,
+  hint?: string,
+  detail?: Record<string, unknown>,
+) => void
+
 export interface Ctx {
   readonly file: string
   readonly doc: Document.Parsed
@@ -25,17 +35,13 @@ export interface Ctx {
   readonly own: unknown
   /** `extends` 已沿着盘上父版合并过（`raw` 是合并结果）。 */
   readonly resolved: boolean
+  /** `graphs/` 根；没给就只能做单文件检查。 */
+  readonly root?: string
   /** 路径 → 源码位置；找不到时退回最近已知位置。 */
   readonly locate: (path: readonly (string | number)[]) => { line: number; column: number }
-  readonly report: (
-    rule: string,
-    level: Level,
-    code: string,
-    path: readonly (string | number)[],
-    message: string,
-    hint?: string,
-    detail?: Record<string, unknown>,
-  ) => void
+  readonly report: Report
+  /** 往另一个文件里报（迁移文件之类），位置按那个文件的 AST 定位。 */
+  readonly reportIn: (file: string, doc: Document.Parsed, counter: LineCounter) => Report
 }
 
 export interface LintResult {
