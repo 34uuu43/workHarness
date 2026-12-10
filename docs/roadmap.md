@@ -4,7 +4,7 @@
 
 ## M0 骨架与契约（已完成）
 
-- [x] GitHub 私有仓库（分支保护待 gh 登录后配置）
+- [x] GitHub 仓库 + `main` 规则集（禁强推/删除、线性历史、必须 PR、双平台 CI 双绿）。**是公开仓库**：私有仓库在个人免费账号下 rulesets 与 classic protection 都是 403（`Upgrade to GitHub Pro`），实推验证与取舍见 `docs/ci/README.md`
 - [x] 平台能力表模块（`platform/matrix`）+ 启动自检
 - [x] pnpm workspace、tsconfig、eslint/prettier、vitest
 - [x] CI：typecheck / lint / 单测 / 锁定依赖版本校验

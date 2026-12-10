@@ -1,0 +1,17 @@
+# 统一 LF：Windows runner 的 autocrlf 会把检出改成 CRLF，prettier 默认 eol=lf 就会整仓库报错。
+* text=auto eol=lf
+
+# 二进制别被碰（当前仓库还没有，先留着）
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.zip binary
+
+# Windows 批处理必须 CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
