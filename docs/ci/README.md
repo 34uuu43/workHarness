@@ -44,3 +44,12 @@ gh api -X DELETE repos/34uuu43/workHarness/rulesets/<id>
 
 1. **这是 SHA-256 仓库**（`.git/config` 里 `extensions.objectformat=sha256`）。`actions/checkout` 会先 `git init`，默认建出来的是 sha1 仓库，随后按 sha 取对象就报 `mismatched algorithms: client sha1; server sha256`，连 `refs/pull/*` 都拉不到。工作流里 checkout **之前**那句 `git config --global init.defaultObjectFormat sha256` 不能删。
 2. **换行**：Windows runner 的 `autocrlf` 会把检出改成 CRLF，prettier 默认 `eol=lf`，于是整个仓库报格式错。`.gitattributes` 的 `* text=auto eol=lf` 就是干这个的，别删；新增文本文件不必做别的。
+
+## 图回归的接线（M2 起）
+
+真模型回归放在 `verify` 里跑（`verify (ubuntu-latest)` 本身就是 required check，不另动规则集），只对 `origin/main...HEAD` 改到的图逐张跑。
+
+- `WH_PROVIDER_JSON`（**secret**，provider JSON 原文，含 key）与 `WH_MODEL`（**variable**）是前提。
+- 缺这两个（fork PR、dependabot）时降级为只跑确定性部分（lint、diff、迁移对账、fixture 哈希），并打 `::warning::`，不红。
+- 内网 `10.20.1.12:8000` 托管 runner 连不上，secret 里必须放公网可达的 provider，或自己加隧道。
+- 确定性守关还得靠 `scripts/graph-gate-check.mjs`：临时目录里塞未知字段、删迁移条目，断言 lint 非零退出 —— 门会不会拦，是被验过的。
