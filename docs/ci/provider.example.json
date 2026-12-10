@@ -1,0 +1,7 @@
+{
+  "name": "my_provider",
+  "baseURL": "http://<内网地址>:<端口>/v1",
+  "npm": "@ai-sdk/openai-compatible",
+  "models": ["<模型名>"],
+  "options": { "apiKey": "{env:WH_API_KEY}" }
+}

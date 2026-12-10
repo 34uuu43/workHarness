@@ -10,6 +10,7 @@ build/
 /runs/
 /data/
 /out/
+/provider.json
 /worktrees/
 .DS_Store
 Thumbs.db

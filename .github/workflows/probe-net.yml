@@ -1,31 +1,60 @@
 name: probe-net
 
-# 手工诊断：当前环境能不能连到 provider。
-# 地址不写进仓库（内网私有网段、个人自用实例），派发时用 -f url=... 现给。
+# 手工诊断：runner 能不能用**和真跑同一份** provider 配置把模型叫起来。
+#
+# 地址不写进仓库。唯一来源是 `WH_PROVIDER_JSON`（secret，provider JSON 原文），
+# 模型名走 `WH_MODEL`（variable，`provider/model`）。JSON 形状见 docs/ci/provider.example.json
+# —— 它就是 opencode 的 provider 块，`harness run --provider` 吃的是同一份东西。
 on:
   workflow_dispatch:
-    inputs:
-      url:
-        description: provider 根地址（到端口为止，不含 /v1）
-        required: true
 
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
+      - name: 解析 provider 配置
+        id: cfg
+        env:
+          PROVIDER: ${{ secrets.WH_PROVIDER_JSON }}
+          MODEL: ${{ vars.WH_MODEL }}
+        run: |
+          if [ -z "$PROVIDER" ]; then echo "::error::没配 WH_PROVIDER_JSON secret"; exit 1; fi
+          if [ -z "$MODEL" ]; then echo "::error::没配 WH_MODEL variable（provider/model）"; exit 1; fi
+          printf '%s' "$PROVIDER" > "$RUNNER_TEMP/provider.json"
+          node -e '
+            const fs = require("node:fs")
+            const p = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/provider.json", "utf8"))
+            const [prefix, suffix] = process.env.MODEL.split("/")
+            if (p.name !== prefix) { console.error("name 与模型前缀不一致：" + p.name); process.exit(1) }
+            if (!Array.isArray(p.models) || !p.models.includes(suffix)) { console.error("models 里没有 " + suffix); process.exit(1) }
+            const base = (p.options && p.options.baseURL) || p.baseURL
+            if (!base) { console.error("缺 baseURL"); process.exit(1) }
+            const key = (p.options && p.options.apiKey) || p.apiKey || ""
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "base=" + base + "\nkey=" + key + "\nmodel=" + suffix + "\n")
+          '
+
       - name: 探 provider
         env:
-          URL: ${{ inputs.url }}
+          BASE: ${{ steps.cfg.outputs.base }}
+          KEY: ${{ steps.cfg.outputs.key }}
+          MODEL: ${{ steps.cfg.outputs.model }}
         run: |
           echo "runner：${{ runner.os }} / ${{ runner.name }}"
           echo "出口 IP：$(curl -sS -m 10 https://ifconfig.me || echo 取不到)"
-          host=$(echo "$URL" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
-          port=$(echo "$URL" | sed -E 's#^[a-z]+://[^/:]+:([0-9]+).*#\1#')
-          [ "$port" = "$URL" ] && port=443
+          host=$(echo "$BASE" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
+          port=$(echo "$BASE" | sed -E 's#^[a-z]+://[^/:]+:([0-9]+).*#\1#')
+          [ "$port" = "$BASE" ] && port=443
           if timeout 6 bash -c "cat < /dev/null > /dev/tcp/$host/$port"; then
             echo "tcp $host:$port 通"
           else
             echo "tcp $host:$port 不通"
           fi
-          curl -sS -m 8 -o /dev/null -w 'http=%{http_code} 用时=%{time_total}s\n' \
-            "$URL/v1/models" || echo "curl 失败：$?"
+          echo "--- /models"
+          curl -sS -m 15 -o /dev/null -w 'http=%{http_code}\n' \
+            -H "Authorization: Bearer $KEY" "$BASE/models" || echo "curl 失败：$?"
+          echo "--- /chat/completions"
+          curl -sS -m 120 -w '\nhttp=%{http_code}\n' \
+            -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $KEY" \
+            -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"只回两个字：通了\"}],\"max_tokens\":16}" \
+            "$BASE/chat/completions" || echo "curl 失败：$?"
