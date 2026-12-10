@@ -58,7 +58,8 @@ jobs:
             -H 'Content-Type: application/json' \
             -H "Authorization: Bearer $KEY" \
             -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"只回两个字：通了\"}],\"max_tokens\":16}" \
-            "$BASE/chat/completions" || echo 000)
+            "$BASE/chat/completions")
+          [ -z "$code" ] && code=000
           echo "http=$code"
           head -c 600 "$body" 2>/dev/null || true
           echo
