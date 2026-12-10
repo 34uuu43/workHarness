@@ -33,6 +33,7 @@
 | `nodes[].kind` | string | 是 | agent / tool / join | structure/node | agent 跑会话，tool 跑工具，join 归并 |
 | `nodes[].parent` | slug | 否 |  | structure/node | 父节点 id，根节点省略；深度据此算 |
 | `nodes[].spawnedBy` | slug | 否 |  | 透传（手写图不写它，运行期 spawn 的节点才补） | 谁 spawn 的 |
+| `nodes[].removed` | boolean | 否 |  | version/removed | 删掉父版这个节点（只能出现在带 extends 的版本，为真时只认 id） |
 | `nodes[].contract` | object | 是 |  | contract/required | 节点契约：四段必填 |
 | `nodes[].contract.objective` | text | 是 |  | contract/required | 一句话目标 |
 | `nodes[].contract.format` | text | 是 |  | contract/required | 产出格式要求 |

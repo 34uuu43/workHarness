@@ -82,13 +82,20 @@ export function versionsIn(dir: string): number[] {
     .sort((a, b) => b - a)
 }
 
+/** 图目录：`graphs/<id>`，没有就试种子目录 `graphs/_<id>`。 */
+export function graphDir(root: string, id: string): string {
+  const plain = join(root, id)
+  return existsSync(plain) ? plain : join(root, `_${id}`)
+}
+
 /** `graphs/<id>/v<N>.yaml`，实际扩展名按盘上存在的来；都没有时给 `.yaml`。 */
 export function graphPath(root: string, id: string, version: number): string {
+  const dir = graphDir(root, id)
   for (const ext of ['yaml', 'yml', 'json']) {
-    const file = join(root, id, `v${version}.${ext}`)
+    const file = join(dir, `v${version}.${ext}`)
     if (existsSync(file)) return file
   }
-  return join(root, id, `v${version}.yaml`)
+  return join(dir, `v${version}.yaml`)
 }
 
 export const readGraph = (file: string): string => readFileSync(file, 'utf8')

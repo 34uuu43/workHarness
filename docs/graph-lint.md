@@ -29,6 +29,8 @@
 | `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                | warn  | 正文提到没递进来，或递进来正文没提                           |
 | `version`   | `extends`+`bad-extends` / `extends-version` / `extends-missing` / `extends-id-mismatch` / `extends-pin-drift` / `extends-cycle` / `extends-too-long`                   | error | 父版引用写错、版本不接父版 +1、父版不在或被改、成环、超 8 层 |
 | `version`   | `extends`+`extends-unresolved`                                                                                                                                         | warn  | 没给 graphs 根，`extends` 按未合并处理                       |
+| `version`   | `removed`+`removed-without-extends` / `removed-unknown` / `removed-extra`                                                                                              | error | 没继承就写删除、删父版没有的节点、删除时还带别的键           |
+| `version`   | `removed`+`removed-not-true`                                                                                                                                           | warn  | `removed` 写的不是 `true`，不会真的删                        |
 | `version`   | `layout`+`dir-id-mismatch`                                                                                                                                             | error | 图 `id` 与 `graphs/<id>/` 目录名不一致（允许 `_` 前缀）      |
 
 error 阻塞合入；warn 只打印。
@@ -42,6 +44,8 @@ harness graph lint some/v1.yaml       # 检查单文件
 harness graph lint alpha@2            # 检查某一版（不给版本取最高版并说出来）
 harness graph lint --json             # 给 CI 消费
 harness graph check alpha             # 可编译即打印节点树
+harness graph show alpha              # 打印合并结果，每段标出来源文件与行号
+harness graph show alpha --json       # 机器读的来源表
 harness graph next alpha              # 写 v2 骨架（extends 带 pin）与迁移存根
 harness graph next alpha --repin      # 父版改过之后只重算最新版那条 pin
 harness graph schema                  # 打印字段表（markdown）；--json 给机器
@@ -49,9 +53,11 @@ harness graph schema                  # 打印字段表（markdown）；--json �
 
 ### 版本与 pin
 
-引用可以写 `<id>`、`<id>@<N>` 或文件路径。`extends` 必须写成 `<id>@<N>#<sha12>`，`sha12` 是父版编译后规范化 JSON 的 sha256 前 12 位；父版一改，子版的 `extends-pin-drift` 立刻红。`graph next` 会把 pin 算好，改完父版用 `--repin` 重算，或干脆再升一版。
+引用可以写 `<id>`、`<id>@<N>` 或文件路径。种子目录 `graphs/_<id>/` 用裸 `<id>` 也能寻址（目录名带一个 `_` 只表示"随包种子"）。`extends` 必须写成 `<id>@<N>#<sha12>`，`sha12` 是父版编译后规范化 JSON 的 sha256 前 12 位；父版一改，子版的 `extends-pin-drift` 立刻红。`graph next` 会把 pin 算好，改完父版用 `--repin` 重算，或干脆再升一版。
 
-`extends` 按 key 深合并，数组整体替换；`nodes` 按 `id` 合并，子版只写要改的节点。合并后的图会把全部规则重跑一遍，所以 `needs`、深度、规模都按合成结果算。
+`extends` 按 key 深合并，数组整体替换；`nodes` 按 `id` 合并，子版只写要改的节点。要删父版节点就写一条 `- id: x` 加 `removed: true`，这时只认 `id`。合并后的图会把全部规则重跑一遍，所以 `needs`、深度、规模都按合成结果算。
+
+finding 指回真正的来源文件：父版字段的问题落在父版那一行，子版自己的落在子版。`graph show` 把同样的来源表打给人看，别对着一处行号猜是谁写的。
 
 ## 字段表就是规则源
 
@@ -71,4 +77,4 @@ harness graph schema                  # 打印字段表（markdown）；--json �
 - 落点名先去掉 `inbox/` 前缀再比：`as: inbox/x.md` 与 `as: x.md` 是同一个落点，物化也不会变成 `inbox/inbox/x.md`。
 - 没写 `as` 时按运行期同一套规则推导落点名（图入参 `<name>.md`、节点产物取文件名），推导得出来就一起查冲突；只有推导不出来（字段残缺）才留给运行期。
 - 文本层是启发式，只告警。真正"给少了"要到运行时 `harness trace --show pack` 才看得清。
-- 行号由 YAML AST 定位；路径走不到时退回最近已知位置，可以偏，但不会编造。
+- 行号由 YAML AST 定位；父版合并进来的段落指回父版原文件，路径走不到时退回最近锚点，可以偏，但不会编造。

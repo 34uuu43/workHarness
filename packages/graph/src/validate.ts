@@ -1,7 +1,7 @@
 import { LineCounter, parseDocument, stringify } from 'yaml'
 import type { GraphDef } from '@wh/contracts'
 import { loadGraph } from './load.ts'
-import { resolveExtends } from './merge.ts'
+import { resolveExtends, type Origin } from './merge.ts'
 import { pathText, asRecord, type Ctx, type Finding, type Level, type LintResult } from './types.ts'
 import { makeLocator } from './locate.ts'
 import { unknownFields } from './rules/shape.ts'
@@ -35,13 +35,37 @@ interface Analysis {
   readonly raw: unknown
 }
 
+type Locator = (path: readonly (string | number)[]) => { line: number; column: number }
+
 /** 纯静态检查。除 `extends` 外不读盘、不联网、不执行。 */
 function analyze(source: string, file: string, options: LintOptions): Analysis {
   const loaded = loadGraph(source, file)
   const findings: Finding[] = []
 
-  // 定位器是可变的：合并后要换到合成文档上，父版部分行号会退化到最近锚点。
-  let locate = makeLocator(loaded.doc, loaded.lineCounter)
+  const own = loaded.raw
+  const child = asRecord(own)
+  const root = options.graphsRoot
+  const resolving = root !== undefined && child !== undefined && child['extends'] !== undefined
+
+  // 每个参与文件各自的定位器；合成文档兜底（容器路径没有来源时用）。
+  const locators = new Map<string, Locator>([[file, makeLocator(loaded.doc, loaded.lineCounter)]])
+  let fallback = locators.get(file)!
+  let origins: ReadonlyMap<string, Origin> = new Map()
+  let raw = own
+
+  /** 精确来源，或逐段退到最近锚点（缺失字段用），返回锚点路径 + 剩余段。 */
+  const anchor = (
+    path: readonly (string | number)[],
+  ):
+    | { file: string; path: readonly (string | number)[]; rest: readonly (string | number)[] }
+    | undefined => {
+    for (let end = path.length; end >= 0; end -= 1) {
+      const origin = origins.get(pathText(path.slice(0, end)))
+      if (origin !== undefined) return { ...origin, rest: path.slice(end) }
+    }
+    return undefined
+  }
+
   const report = (
     rule: string,
     level: Level,
@@ -51,13 +75,16 @@ function analyze(source: string, file: string, options: LintOptions): Analysis {
     hint?: string,
     detail?: Record<string, unknown>,
   ): void => {
-    const pos = locate(path)
+    // 这一段来自父版就指回父版原文件；字段本身可能不存在（缺失类问题），
+    // 就退回最近的已知锚点再接上剩下的段。指不回去才用本文件/合成文档。
+    const where = anchor(path) ?? { file, path, rest: [] }
+    const pos = (locators.get(where.file) ?? fallback)([...where.path, ...where.rest])
     findings.push({
       rule,
       level,
       code,
       path: pathText(path),
-      file,
+      file: where.file,
       line: pos.line,
       column: pos.column,
       message,
@@ -66,29 +93,38 @@ function analyze(source: string, file: string, options: LintOptions): Analysis {
     })
   }
 
-  const child = asRecord(loaded.raw)
-  const root = options.graphsRoot
-  let raw = loaded.raw
-  if (root !== undefined && child !== undefined && child['extends'] !== undefined) {
-    raw = resolveExtends(child, file, root, (code, path, message, hint) =>
+  if (resolving && child !== undefined && root !== undefined) {
+    const resolved = resolveExtends(child, file, root, (code, path, message, hint) =>
       report('version/extends', 'error', code, path, message, hint),
     )
+    raw = resolved.raw
+    origins = resolved.origins
+    for (const [path, loadedParent] of resolved.docs) {
+      locators.set(path, makeLocator(loadedParent.doc, loadedParent.lineCounter))
+    }
     const counter = new LineCounter()
     const merged = parseDocument(stringify(raw), { lineCounter: counter, prettyErrors: false })
-    locate = makeLocator(merged, counter)
+    fallback = makeLocator(merged, counter)
   }
 
   const ctx: Ctx = {
     file,
     doc: loaded.doc,
     raw,
-    resolved: root !== undefined && child !== undefined && child['extends'] !== undefined,
-    locate,
+    own,
+    resolved: resolving,
+    locate: fallback,
     report,
   }
   for (const rule of RULES) rule(ctx)
 
-  findings.sort((a, b) => a.line - b.line || a.column - b.column || a.rule.localeCompare(b.rule))
+  findings.sort(
+    (a, b) =>
+      a.file.localeCompare(b.file) ||
+      a.line - b.line ||
+      a.column - b.column ||
+      a.rule.localeCompare(b.rule),
+  )
   return {
     result: { ok: findings.every((f) => f.level === 'warn'), findings },
     raw,

@@ -54,7 +54,7 @@
 
 - [x] schema v1 表化：单一字段表 + 生成文档 + 覆盖率测试，`schemaVersion` 升版留 `MIGRATIONS` 钩子（M2 本身不升）。已落地：75 条字段各带校验方、9 条透传须写理由，`graph schema --json`、`docs/graph-schema.md` 由表生成、CI `schema:check` 防漂移
 - [x] 版本寻址与 pin：`<id>@<N>`、缺省最高版、`graph next`/`--repin`、父版被改报 `extends-pin-drift`、`run-start` 记 `graphSha`。已落地：合并按 key 深合并、数组整体替换、`nodes` 按 id，合并后全规则重跑
-- [ ] `extends` 深合并 + 溯源定位 + `graph show`（合并后全规则重跑，findings 指回原文件）
+- [x] `extends` 深合并 + 溯源定位 + `graph show`（合并后全规则重跑，findings 指回原文件）。已落地：`removed: true` 删父版节点，来源表按文件与行号落点，`show` 打给人看、`--json` 给机器
 - [ ] `graph diff` 三层分类输出（图/节点/节点内），`--json`，有差异退出码 1
 - [ ] 迁移文件校验：与 diff 共用引擎，覆盖不重不漏、kind 匹配、理由非空
 - [ ] fixtures 录制与确定性检查；`regression <id>@<N>` 用冻结包单节点重放、按产物契约比对

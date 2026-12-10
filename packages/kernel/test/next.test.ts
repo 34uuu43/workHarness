@@ -101,3 +101,27 @@ describe('graph next', () => {
     expect(check.out).toContain('demo@2')
   })
 })
+
+describe('graph show', () => {
+  it('打印合并结果，父版节点标出来源行', async () => {
+    const v1 = join(root, 'demo', 'v1.yaml')
+    const text = await readFile(v1, 'utf8')
+    const line = text.split('\n').findIndex((row) => row.includes('id: root')) + 1
+
+    const show = cli('show', 'demo')
+    expect(show.code, show.out).toBe(0)
+    expect(show.out).toContain(`${v1}:${line}`)
+    expect(show.out).toContain('  root  ')
+  })
+
+  it('--json 给路径到来源的对照表', async () => {
+    const show = cli('show', 'demo', '--json')
+    expect(show.code, show.out).toBe(0)
+    const parsed = JSON.parse(
+      show.out.slice(show.out.indexOf('{'), show.out.lastIndexOf('}') + 1),
+    ) as {
+      origins: Record<string, string>
+    }
+    expect(parsed.origins['nodes[0].id']).toContain('v1.yaml')
+  })
+})

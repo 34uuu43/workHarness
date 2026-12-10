@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { lintDir } from '../src/index.ts'
+import { lintDir, loadGraph, resolveExtends } from '../src/index.ts'
 import { lint, compile } from '../src/validate.ts'
-import { canonical, parseExtends, parseRef, pinOf, versionsIn } from '../src/version.ts'
+import { canonical, graphPath, parseExtends, parseRef, pinOf, versionsIn } from '../src/version.ts'
 
 let root = ''
 
@@ -44,8 +44,10 @@ async function put(id: string, version: number, text: string): Promise<string> {
   return file
 }
 
-const pin = async (id: string, version: number): Promise<string> =>
-  pinOf(compile(await read(join(root, id, `v${version}.yaml`)), join(root, id, `v${version}.yaml`)))
+const pin = async (id: string, version: number): Promise<string> => {
+  const file = join(root, id, `v${version}.yaml`)
+  return pinOf(loadGraph(await read(file), file).raw)
+}
 
 async function read(file: string): Promise<string> {
   return (await import('node:fs/promises')).readFile(file, 'utf8')
@@ -88,6 +90,11 @@ describe('引用与 pin 的字面规则', () => {
     await put('order', 10, GRAPH('order', 10))
     await writeFile(join(root, 'order', 'v3.txt'), 'x')
     expect(versionsIn(join(root, 'order'))).toEqual([10, 2])
+  })
+
+  it('种子目录 `_<id>` 用裸 id 也能寻址', async () => {
+    await put('_seed', 1, GRAPH('seed', 1))
+    expect(graphPath(root, 'seed', 1)).toBe(join(root, '_seed', 'v1.yaml'))
   })
 })
 
@@ -166,6 +173,138 @@ describe('extends 合并', () => {
     const result = lint(text)
     expect(result.findings.map((f) => f.code)).toEqual(['extends-unresolved'])
     expect(codes(`extends: base@1\n${GRAPH('base', 2)}`, 'x.yaml')).toContain('bad-extends')
+  })
+})
+
+describe('删除父版节点', () => {
+  const NODES = (id: string, version: number, nodes: string): string =>
+    GRAPH(id, version).replace(/nodes:\n[\s\S]*$/, `nodes:\n${nodes}`)
+
+  it('删掉的节点不进合并结果，其它节点照旧', async () => {
+    await put('cut', 1, GRAPH('cut', 1))
+    const text = `extends: cut@1#${await pin('cut', 1)}\n${NODES('cut', 2, '  - id: root\n    removed: true\n')}`
+    const file = await put('cut', 2, text)
+
+    const result = lint(text, file, { graphsRoot: root })
+    expect(result.findings.map((f) => f.code)).toEqual(['no-nodes'])
+    expect(
+      resolveExtends(
+        loadGraph(text, file).raw as Record<string, unknown>,
+        file,
+        root,
+        () => undefined,
+      ).raw['nodes'],
+    ).toEqual([])
+  })
+
+  it('删父版没有的节点报 removed-unknown', async () => {
+    await put('gone', 1, GRAPH('gone', 1))
+    const text = `extends: gone@1#${await pin('gone', 1)}\n${NODES(
+      'gone',
+      2,
+      '  - id: root\n    removed: true\n  - id: ghost\n    removed: true\n',
+    )}`
+    expect(codes(text, join(root, 'gone', 'v2.yaml'))).toContain('removed-unknown')
+  })
+
+  it('没有 extends 不许写 removed', async () => {
+    const text = NODES('lonely', 1, '  - id: root\n    removed: true\n')
+    const result = lint(text, join(root, 'lonely', 'v1.yaml'), { graphsRoot: root })
+    expect(result.findings.map((f) => f.code)).toContain('removed-without-extends')
+  })
+
+  it('removed: true 还带别的键报 removed-extra', async () => {
+    await put('extra', 1, GRAPH('extra', 1))
+    const text = `extends: extra@1#${await pin('extra', 1)}\n${NODES(
+      'extra',
+      2,
+      '  - id: root\n    removed: true\n    kind: agent\n',
+    )}`
+    expect(codes(text, join(root, 'extra', 'v2.yaml'))).toContain('removed-extra')
+  })
+
+  it('removed: false 只提醒不删', async () => {
+    await put('keep', 1, GRAPH('keep', 1))
+    const text = `extends: keep@1#${await pin('keep', 1)}\n${NODES(
+      'keep',
+      2,
+      '  - id: root\n    removed: false\n',
+    )}`
+    const file = await put('keep', 2, text)
+    const resolved = resolveExtends(
+      loadGraph(text, file).raw as Record<string, unknown>,
+      file,
+      root,
+      () => undefined,
+    )
+    expect(lint(text, file, { graphsRoot: root }).findings.map((f) => f.code)).toContain(
+      'removed-not-true',
+    )
+    expect(resolved.raw['nodes']).toHaveLength(1)
+  })
+})
+
+describe('溯源定位', () => {
+  it('父版字段的问题指回父版文件那一行，子版自己的仍指本文件', async () => {
+    const broken = GRAPH('trace', 1).replace(
+      '    outputs:\n      - path: summary.md\n        mediaType: text/markdown\n',
+      '',
+    )
+    const parentFile = await put('trace', 1, broken)
+    const child = GRAPH('trace', 2)
+      .replace('title: 标题 trace v2', 'title: 换了标题\nbogus: 1')
+      .replace(/nodes:\n[\s\S]*$/, 'nodes: []\n')
+    const text = `extends: trace@1#${await pin('trace', 1)}\n${child}`
+    const file = await put('trace', 2, text)
+
+    const result = lint(text, file, { graphsRoot: root })
+    const missing = result.findings.find((f) => f.code === 'no-outputs')
+    expect(missing?.file).toBe(parentFile)
+    expect(missing?.line).toBe(
+      broken.split('\n').findIndex((line) => line.includes('id: root')) + 1,
+    )
+
+    const bogus = result.findings.find((f) => f.code === 'unknown-field')
+    expect(bogus?.file).toBe(file)
+  })
+
+  it('删掉还被 needs 的节点，错误指回父版写 needs 的那一行', async () => {
+    const second =
+      '  - id: second\n    kind: agent\n    parent: root\n    needs: [root]\n    executor: opencode-acp\n' +
+      '    outputs:\n      - path: summary.md\n        mediaType: text/markdown\n' +
+      '    contract:\n      objective: 写\n      format: markdown\n      boundaries: [别编]\n'
+    const parentFile = await put('need', 1, `${GRAPH('need', 1)}${second}`)
+    const child = GRAPH('need', 2).replace(
+      /nodes:\n[\s\S]*$/,
+      'nodes:\n  - id: root\n    removed: true\n',
+    )
+    const text = `extends: need@1#${await pin('need', 1)}\n${child}`
+
+    const result = lint(text, join(root, 'need', 'v2.yaml'), { graphsRoot: root })
+    const hit = result.findings.find((f) => f.code === 'unknown-need')
+    expect(hit?.file).toBe(parentFile)
+    expect(hit?.line).toBe(
+      (await read(parentFile)).split('\n').findIndex((line) => line.includes('needs:')) + 1,
+    )
+  })
+
+  it('来源表把每段指回它真正的文件', async () => {
+    const parentFile = await put('origins', 1, GRAPH('origins', 1))
+    const child = GRAPH('origins', 2).replace(/nodes:\n[\s\S]*$/, 'nodes: []\n')
+    const file = await put('origins', 2, `extends: origins@1#${await pin('origins', 1)}\n${child}`)
+    const resolved = resolveExtends(
+      loadGraph(await read(file), file).raw as Record<string, unknown>,
+      file,
+      root,
+      () => undefined,
+    )
+    expect(resolved.origins.get('nodes[0].contract.objective')?.file).toBe(parentFile)
+    expect(resolved.origins.get('nodes[0].contract.objective')?.path).toEqual([
+      'nodes',
+      0,
+      'contract',
+      'objective',
+    ])
   })
 })
 
