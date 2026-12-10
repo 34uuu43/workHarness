@@ -7,6 +7,7 @@ import { makeLocator } from './locate.ts'
 import { unknownFields } from './rules/shape.ts'
 import { schema } from './rules/schema.ts'
 import { version } from './rules/version.ts'
+import { migration } from './rules/migration.ts'
 import { structure } from './rules/structure.ts'
 import { contract } from './rules/contract.ts'
 import { edges } from './rules/edges.ts'
@@ -14,7 +15,7 @@ import { pack } from './rules/pack.ts'
 import { text } from './rules/text.ts'
 
 /** 顺序即优先级：形状不对，后面全是噪音。 */
-const RULES = [unknownFields, schema, version, structure, contract, edges, pack, text]
+const RULES = [unknownFields, schema, version, migration, structure, contract, edges, pack, text]
 
 export class GraphInvalidError extends Error {
   readonly code = 'graph-invalid'
@@ -113,8 +114,27 @@ function analyze(source: string, file: string, options: LintOptions): Analysis {
     raw,
     own,
     resolved: resolving,
+    ...(root === undefined ? {} : { root }),
     locate: fallback,
     report,
+    reportIn: (otherFile, otherDoc, counter) => {
+      const locate = makeLocator(otherDoc, counter)
+      return (rule, level, code, path, message, hint, detail) => {
+        const pos = locate(path)
+        findings.push({
+          rule,
+          level,
+          code,
+          path: pathText(path),
+          file: otherFile,
+          line: pos.line,
+          column: pos.column,
+          message,
+          ...(hint === undefined ? {} : { hint }),
+          ...(detail === undefined ? {} : { detail }),
+        })
+      }
+    },
   }
   for (const rule of RULES) rule(ctx)
 

@@ -1,48 +1,16 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { lintDir, loadGraph, resolveExtends } from '../src/index.ts'
 import { lint, compile } from '../src/validate.ts'
 import { canonical, graphPath, parseExtends, parseRef, pinOf, versionsIn } from '../src/version.ts'
+import { GRAPH, put as putAt } from './helpers.ts'
 
 let root = ''
 
-const GRAPH = (id: string, version: number, extra = ''): string => `
-id: ${id}
-version: ${version}
-schemaVersion: 1
-title: 标题 ${id} v${version}
-trigger:
-  kind: manual
-concurrency:
-  maxConcurrentSessions: 1
-  sharedLevel: serial
-onFailure: abort
-budget:
-  tokens: 1000
-  wallMs: 1000
-  diskBytes: 100000
-nodes:
-  - id: root
-    kind: agent
-    executor: opencode-acp
-    outputs:
-      - path: summary.md
-        mediaType: text/markdown
-    contract:
-      objective: 写
-      format: markdown
-      boundaries: [别编]
-${extra}`
-
-async function put(id: string, version: number, text: string): Promise<string> {
-  const dir = join(root, id)
-  await mkdir(dir, { recursive: true })
-  const file = join(dir, `v${version}.yaml`)
-  await writeFile(file, text, 'utf8')
-  return file
-}
+const put = (id: string, version: number, text: string, migration?: string | null) =>
+  putAt(root, id, version, text, migration)
 
 const pin = async (id: string, version: number): Promise<string> => {
   const file = join(root, id, `v${version}.yaml`)
@@ -50,7 +18,7 @@ const pin = async (id: string, version: number): Promise<string> => {
 }
 
 async function read(file: string): Promise<string> {
-  return (await import('node:fs/promises')).readFile(file, 'utf8')
+  return readFile(file, 'utf8')
 }
 
 const codes = (text: string, file: string) =>

@@ -11,7 +11,7 @@ const GRAPH = (version: number, objective = '写'): string => `
 id: demo
 version: ${version}
 schemaVersion: 1
-title: 演示 v${version}
+title: 演示
 trigger:
   kind: manual
 concurrency:
@@ -50,6 +50,11 @@ beforeAll(async () => {
   await mkdir(join(root, 'demo'), { recursive: true })
   await writeFile(join(root, 'demo', 'v1.yaml'), GRAPH(1), 'utf8')
   await writeFile(join(root, 'demo', 'v2.yaml'), GRAPH(2, '改窄'), 'utf8')
+  await writeFile(
+    join(root, 'demo', 'v2.migration.yaml'),
+    'from: 1\nto: 2\nchanges:\n  - path: nodes[0].contract.objective\n    kind: prompt\n    reason: 改窄\n',
+    'utf8',
+  )
 })
 
 afterAll(async () => {
