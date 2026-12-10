@@ -19,7 +19,10 @@ export interface Finding {
 export interface Ctx {
   readonly file: string
   readonly doc: Document.Parsed
+  /** 合并后的图；没有 `extends` 时就是本文件。 */
   readonly raw: unknown
+  /** 只剩本文件自己的内容（未合并），看子版独有语法用它。 */
+  readonly own: unknown
   /** `extends` 已沿着盘上父版合并过（`raw` 是合并结果）。 */
   readonly resolved: boolean
   /** 路径 → 源码位置；找不到时退回最近已知位置。 */

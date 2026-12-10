@@ -47,6 +47,7 @@ export type Owner =
   | 'pack/size'
   | 'text/mention'
   | 'version/extends'
+  | 'version/removed'
 
 /** 只有在 `field` 取值 `equals` 时该字段才有意义（`cron` 只在 `trigger.kind: cron` 下）。 */
 export interface Condition {
@@ -297,6 +298,12 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
           owner: 'passthrough',
           why: '手写图不写它，运行期 spawn 的节点才补',
           doc: '谁 spawn 的',
+        }),
+        f({
+          name: 'removed',
+          kind: 'boolean',
+          owner: 'version/removed',
+          doc: '删掉父版这个节点（只能出现在带 extends 的版本，为真时只认 id）',
         }),
         obj(
           'contract',

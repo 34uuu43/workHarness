@@ -15,18 +15,24 @@ import {
 } from '@wh/contracts'
 import { AcpExecutor, checkModel } from '@wh/executor-acp'
 import {
+  asArray,
+  asRecord,
   compileFile,
   formatReport,
   graphPath,
+  graphDir,
   GraphInvalidError,
   lintDir,
   lintFile,
   loadGraph,
+  makeLocator,
   parseExtends,
   parseRef,
+  pathText,
   pinOf,
   renderJson,
   renderMarkdown,
+  resolveExtends,
   versionsIn,
 } from '@wh/graph'
 import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
@@ -107,6 +113,66 @@ graph
   })
 
 graph
+  .command('show <ref>')
+  .description('打印合并后的图，每段标明来自哪个文件的哪一行')
+  .option('--json', '输出 JSON（含来源表）')
+  .action((rawRef: string, opts: { json?: boolean }) =>
+    guard(async () => {
+      const root = resolveHome().graphs
+      const file = graphFile(rawRef)
+      const text = await readFile(file, 'utf8')
+      const loaded = loadGraph(text, file)
+      const raw = asRecord(loaded.raw)
+      if (raw === undefined) throw new Error(`${file}: 顶层不是映射`)
+
+      const problems: string[] = []
+      const resolved = resolveExtends(raw, file, root, (code, path, message) =>
+        problems.push(`${pathText(path)}: ${message}（${code}）`),
+      )
+
+      const locators = new Map([[file, makeLocator(loaded.doc, loaded.lineCounter)]])
+      for (const [path, doc] of resolved.docs) {
+        locators.set(path, makeLocator(doc.doc, doc.lineCounter))
+      }
+      const at = (origin: { file: string; path: readonly (string | number)[] }): string => {
+        const pos = locators.get(origin.file)?.(origin.path) ?? { line: 1, column: 1 }
+        return `${origin.file}:${pos.line}:${pos.column}`
+      }
+
+      if (opts.json === true) {
+        const origins: Record<string, string> = {}
+        for (const [path, origin] of resolved.origins) origins[path] = at(origin)
+        console.log(JSON.stringify({ file, raw: resolved.raw, origins, problems }, null, 2))
+        return
+      }
+
+      const id = String(resolved.raw['id'] ?? '?')
+      const version = String(resolved.raw['version'] ?? '?')
+      console.log(`${id}@${version}  ${file}`)
+
+      for (const [node, index] of asArray(resolved.raw['nodes']).map(
+        (node, index) => [node, index] as const,
+      )) {
+        const record = asRecord(node)
+        if (record === undefined) continue
+        const origin = resolved.origins.get(pathText(['nodes', index]))
+        console.log(
+          `  ${String(record['id'] ?? `#${index}`)}  ${origin === undefined ? '?' : at(origin)}`,
+        )
+      }
+
+      console.log('')
+      process.stdout.write(stringify(resolved.raw))
+
+      if (problems.length > 0) {
+        console.log('\n问题：')
+        for (const problem of problems) console.log(`  ${problem}`)
+        process.exitCode = 1
+      }
+    })(),
+  )
+
+graph
   .command('next <ref>')
   .description('写下一版骨架（extends 带 pin）与迁移存根')
   .option('--repin', '只重算最新版里那条 extends pin')
@@ -117,10 +183,11 @@ graph
       const ref = parseRef(rawRef)
       if (typeof ref === 'string') throw new Error(ref)
 
-      const versions = versionsIn(join(root, ref.id))
+      const dir = graphDir(root, ref.id)
+      const versions = versionsIn(dir)
       const current = ref.version ?? versions[0]
       if (current === undefined) {
-        throw new Error(`图 ${ref.id} 还没有任何版本：${join(root, ref.id)}`)
+        throw new Error(`图 ${ref.id} 还没有任何版本：${dir}`)
       }
       const file = graphPath(root, ref.id, current)
       const text = await readFile(file, 'utf8')
@@ -147,7 +214,7 @@ graph
       }
 
       const child = current + 1
-      const target = join(root, ref.id, `v${child}.yaml`)
+      const target = join(dir, `v${child}.yaml`)
       if (existsSync(target) && opts.force !== true) {
         throw new Error(`已存在：${target}（加 --force 覆盖）`)
       }
@@ -161,7 +228,7 @@ graph
         nodes: [],
       })
       await writeFile(target, skeleton, 'utf8')
-      const migration = join(root, ref.id, `v${child}.migration.yaml`)
+      const migration = join(dir, `v${child}.migration.yaml`)
       await writeFile(migration, stringify({ from: current, to: child, changes: [] }), 'utf8')
       console.log(`已生成 ${target}`)
       console.log(`已生成 ${migration}`)
@@ -260,9 +327,9 @@ const graphFile = (raw: string): string => {
   if (typeof ref === 'string') throw new Error(ref)
 
   const root = resolveHome().graphs
-  const versions = versionsIn(join(root, ref.id))
-  if (versions.length === 0)
-    throw new Error(`找不到图：${raw}（${join(root, ref.id)} 下没有 v<N>.yaml）`)
+  const dir = graphDir(root, ref.id)
+  const versions = versionsIn(dir)
+  if (versions.length === 0) throw new Error(`找不到图：${raw}（${dir} 下没有 v<N>.yaml）`)
 
   const version = ref.version ?? versions[0]!
   if (!versions.includes(version)) {
