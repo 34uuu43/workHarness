@@ -42,11 +42,11 @@
 
 方案与验收步骤见 `docs/distribution.md`。
 
-- [ ] `app/` + `data/` 目录布局与启动器（ADR-0002）
+- [x] `app/` + `data/` 目录布局与启动器（ADR-0002）：`WH_HOME` 由启动器给，Windows `harness.cmd` / Linux `harness`（解软链）；布局与体积（app 257 MB / zip 90 MB / 安装器 62 MB）见 `docs/distribution.md`
 - [x] 平台能力表与不支持即报错：`run`/`resume` 断言 `executor.opencode-acp` + 本平台 `sandbox.*`，其它命令断言 `cli` + `sandbox.*`；平台不在矩阵报 `unsupported-platform`；`doctor` 不打拦截、只报告，并打印 dsh-native 在 arm64 关闭
-- [ ] win-x64 NSIS 安装器；linux-x64/arm64 `tar.gz` + `harness` 启动脚本
-- [ ] CI 三平台出件矩阵 + SHA256SUMS
-- **验收**：三平台各装一次能跑参考图；arm64 上 `dsh-native` 关闭且给出明确提示；升级后 `data/` 完好。
+- [x] win-x64 NSIS 安装器；linux-x64/arm64 `tar.gz` + `harness` 启动脚本（安装器当前用户级，卸载默认保留 `data/`）
+- [x] CI 三平台出件矩阵 + SHA256SUMS（tag `v*` 才发版，并校验 tag 与版本一致）
+- **验收**：三平台各装一次能跑参考图；arm64 上 `dsh-native` 关闭且给出明确提示；升级后 `data/` 完好。<br>已走通：Windows 本机装/卸（PATH 增删、开始菜单、`data/` 保留）、zip 解包直跑；linux-x64 在 WSL 里装/升级/`doctor`/参考图跑通（四个节点全绿）。**未验**：arm64 只有 CI 交叉打包。linux 上撞到 `session/set_mode` 偶发 `mode not found`，已加重试兜住，见 `docs/distribution.md`。
 
 ## M2 可升级性（本项目的灵魂）
 

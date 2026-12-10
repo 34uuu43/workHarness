@@ -15,5 +15,12 @@
   },
   "devDependencies": {
     "node-gyp": "^13.1.0"
-  }
+  },
+  "files": [
+    "dist",
+    "src",
+    "build",
+    "native",
+    "binding.gyp"
+  ]
 }

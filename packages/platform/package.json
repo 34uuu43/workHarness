@@ -9,5 +9,9 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@wh/contracts": "workspace:*"
-  }
+  },
+  "files": [
+    "dist",
+    "src"
+  ]
 }

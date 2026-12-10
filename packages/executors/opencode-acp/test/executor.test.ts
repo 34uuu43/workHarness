@@ -79,6 +79,17 @@ const lines = async (root: string) =>
     .map((line) => JSON.parse(line) as Record<string, unknown>)
 
 describe('执行一轮', () => {
+  it('set_mode 头一次被拒会自动重试，整轮照常完成', async () => {
+    const { root, work, inbox, out } = await workspace()
+    const executor = new AcpExecutor(fake(root, 'flaky-mode'))
+
+    const events = await collect(executor, request({ work, inbox, out }))
+    expect(events.at(-1)).toMatchObject({ kind: 'done', stopReason: 'completed' })
+
+    const sent = await lines(root)
+    expect(sent.filter((message) => message['method'] === 'session/set_mode')).toHaveLength(2)
+  })
+
   it('流式事件、用量、完成都能出来，并回会话 id', async () => {
     const { root, node, work, inbox, out } = await workspace()
     const executor = new AcpExecutor({

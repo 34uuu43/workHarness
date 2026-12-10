@@ -9,6 +9,7 @@ build/
 !.env.example
 /runs/
 /data/
+/out/
 /worktrees/
 .DS_Store
 Thumbs.db

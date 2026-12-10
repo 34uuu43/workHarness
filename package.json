@@ -8,6 +8,11 @@
   "engines": {
     "node": ">=22"
   },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@wh/sandbox"
+    ]
+  },
   "scripts": {
     "typecheck": "tsc -b",
     "lint": "eslint .",

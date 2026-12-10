@@ -10,5 +10,9 @@
   "dependencies": {
     "@wh/contracts": "workspace:*",
     "@wh/sandbox": "workspace:*"
-  }
+  },
+  "files": [
+    "dist",
+    "src"
+  ]
 }
