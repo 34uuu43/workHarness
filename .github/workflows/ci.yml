@@ -18,6 +18,10 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      # 本仓库是 SHA-256 仓库。checkout 会先 `git init`，默认建出来的却是 sha1 仓库，
+      # 随后按 sha 取对象就撞 `mismatched algorithms: client sha1; server sha256`。
+      # 必须在 checkout 之前把 init 默认格式掰过来。
+      - run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
         with:
