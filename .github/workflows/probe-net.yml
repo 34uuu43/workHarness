@@ -1,0 +1,19 @@
+name: probe-net
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 托管 runner 能不能到内网 provider
+        run: |
+          echo "runner 出口 IP：$(curl -sS -m 10 https://ifconfig.me || echo 取不到)"
+          if timeout 6 bash -c 'cat < /dev/null > /dev/tcp/10.20.1.12/8000'; then
+            echo "tcp 8000: 通"
+          else
+            echo "tcp 8000: 不通"
+          fi
+          curl -sS -m 8 -o /dev/null -w 'http=%{http_code} 用时=%{time_total}s\n' \
+            http://10.20.1.12:8000/v1/models || echo "curl 失败：$?"
