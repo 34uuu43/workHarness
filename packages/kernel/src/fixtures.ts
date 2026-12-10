@@ -241,7 +241,7 @@ function staleReason(fixture: Fixture, node: Node): string | null {
 const originLabel = (origin: FixtureInput['origin']): string =>
   origin.kind === 'graph' ? `graph:${origin.name}` : `${origin.node}/${origin.path}`
 
-async function readFixture(file: string): Promise<Fixture> {
+export async function readFixture(file: string): Promise<Fixture> {
   const raw = (await readFile(file, 'utf8').catch(() => {
     throw new FixtureError(`${file} 读不到`)
   })) as string
