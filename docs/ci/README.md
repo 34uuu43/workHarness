@@ -18,12 +18,12 @@ Upgrade to GitHub Pro or make this repository public to enable this feature.
 
 ## 它在挡什么
 
-| 规则 | 效果 |
-| --- | --- |
-| `deletion` / `non_fast_forward` | `main` 删不掉、强推不覆盖历史 |
-| `required_linear_history` | 只收 squash / rebase，不收 merge commit |
-| `pull_request` | 必须走 PR；0 个 reviewer（单人），但推送后旧评审自动作废、评论线程必须解掉 |
-| `required_status_checks` | `verify (windows-latest)` 与 `verify (ubuntu-latest)` 必须双绿，且分支要先 rebase 到最新 `main` |
+| 规则                            | 效果                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `deletion` / `non_fast_forward` | `main` 删不掉、强推不覆盖历史                                                                   |
+| `required_linear_history`       | 只收 squash / rebase，不收 merge commit                                                         |
+| `pull_request`                  | 必须走 PR；0 个 reviewer（单人），但推送后旧评审自动作废、评论线程必须解掉                      |
+| `required_status_checks`        | `verify (windows-latest)` 与 `verify (ubuntu-latest)` 必须双绿，且分支要先 rebase 到最新 `main` |
 
 `bypass_actors` 故意留空：**admin 也一样走 PR**。改口径就让 `git push` 正常报错，而不是悄悄绕过去。
 
