@@ -79,9 +79,7 @@ function stub(options: StubOptions = {}): Executor {
         yield { kind: 'usage', usage: { inputTokens: 9000, outputTokens: 2000, wallMs: 1 } }
       }
       if (options.hang?.includes(id)) {
-        await new Promise<void>((resolve) =>
-          ctx.signal.addEventListener('abort', () => resolve(), { once: true }),
-        )
+        await waitAbort(ctx.signal)
         yield { kind: 'done', stopReason: 'cancelled' }
         return
       }
@@ -187,6 +185,17 @@ function spawnThenWait(request: (ctx: RunCtx) => Promise<SpawnResult>): {
 
 const kinds = async (root: string) => (await readBoard(root, rid)).map((line) => line.event)
 
+/**
+ * 等 abort。`cancel()` 可能赶在监听器挂上之前就打了 abort —— 只挂 `addEventListener`
+ * 会永远等下去（CI 上真撞过 20s 超时），所以先看有没有已经 abort。
+ */
+const waitAbort = (signal: AbortSignal): Promise<void> => {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise<void>((resolve) =>
+    signal.addEventListener('abort', () => resolve(), { once: true }),
+  )
+}
+
 /** 机器慢，等条件而不是死等固定毫秒。 */
 async function until(check: () => boolean, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
@@ -244,6 +253,12 @@ describe('放行与收尾', () => {
   })
 
   it('运行期 spawn 的子节点和静态节点抢同一个池', async () => {
+    // root spawn 完先停在 `hold`，好让测试在它挂 abort 监听之前就取消 ——
+    // 这正是 CI 上偶发 20s 超时的那条时序，靠闸门钉死才能稳定复盘。
+    let release = (): void => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
     const spawner: Executor = {
       kind: 'stub',
       capabilities: () => ['stream'],
@@ -257,13 +272,12 @@ describe('放行与收尾', () => {
             await: false,
           })
           expect(result.state).toBe('spawned')
+          await hold
         }
         const target = req.paths
         await mkdir(join(target.work, '..', 'out'), { recursive: true })
         await writeFile(join(target.work, '..', 'out', 'summary.md'), 'x\n', 'utf8')
-        await new Promise<void>((resolve) =>
-          ctx.signal.addEventListener('abort', () => resolve(), { once: true }),
-        )
+        await waitAbort(ctx.signal)
         yield { kind: 'done', stopReason: 'cancelled' }
       },
     }
@@ -275,7 +289,10 @@ describe('放行与收尾', () => {
     expect(h.runtime.controller.pool.active).toBe(1)
     expect(h.scheduler.state(nodeId('b'))).toBe('pending')
     h.scheduler.cancel()
+    // 取消之后才放 root 往下走：abort 早于监听器，`waitAbort` 必须照样醒。
+    release()
     await done
+    expect(h.scheduler.state(nodeId('root'))).toBe('cancelled')
   }, 20_000)
 })
 
