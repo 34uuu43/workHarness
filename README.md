@@ -19,6 +19,7 @@
 | [docs/adr/0007-sandbox.md](docs/adr/0007-sandbox.md)                                     | I2 沙箱：job object 围栏 + NTFS 写保护，以及它**不**买什么           |
 | [docs/adr/0008-graph-versioning.md](docs/adr/0008-graph-versioning.md)                   | 图版本、迁移文件、fixture 重放与 CI 拦截                             |
 | [docs/adr/0009-model-connections.md](docs/adr/0009-model-connections.md)                 | 模型连接表与按节点绑定：名字是逻辑槽位，地址只在表里                 |
+| [docs/adr/0010-triggers-and-queue.md](docs/adr/0010-triggers-and-queue.md)               | 触发源与持久队列：投递与执行解耦，去重/重试/恢复都在队列层           |
 | [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)             | opencode ACP 全部实测事实与坑（执行器据此实现）                      |
 | [docs/architecture.md](docs/architecture.md)                                             | 分层、上下文包、仓库结构、不变量、契约边界                           |
 | [docs/graph-versioning.md](docs/graph-versioning.md)                                     | 图升版手册：迁移文件、fixture、回归、CI 行为                         |

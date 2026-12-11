@@ -54,3 +54,25 @@ M2.5 约束：
 - 校验分两层：lint 只验形状，连接存在性与模型可用性在运行期一次列全后拒绝。
 - 只写当前模型那一条 provider 块，别的连接的 key 不外溢。
 - 它不解决托管 runner 到不了内网，别把"多连接"写成"CI 能真跑"。
+
+## M3 自动化（ADR-0010）
+
+触发只投递，执行只有 `runGraph` 一条路；队列在 `data/queue/`，与 `runs/`、`cas/` 平级。
+
+26. ADR-0010 落文档 + 本表续写 + roadmap 口径（纯文档，草案待批）
+27. `trigger` 严格校验：cron 段数与时区、`at` 必须未来、`watch` glob 与根、`webhook` 路径唯一、`manual` 不动；坏触发在 lint 阶段红
+28. 队列存储与状态机：`entries/<id>/entry.json` + 只追加 `events.jsonl`、顶层目录即状态、`seen` 去重索引与 TTL、ULID、原子 rename；`queue list/show` 与 `--once`
+29. daemon 骨架：单实例锁、认领循环、`--jobs`、同图串行、闸门自动放行并把说明进通知；`run` 路径零改动
+30. 触发源：cron / at / watch 轮询与去抖 / webhook 回环 + HMAC / `run-finished` 事件；入队即把输入快照进 CAS，非法输入 `enqueue-invalid`
+31. 重试与总闸：可重试失败 `1m/5m/15m` 退避、最多 3 次、死信与 `queue retry`；条目墙钟 `budget.wallMs + 60s` 到点掐整跑
+32. 恢复与清扫：启动扫 `claimed`/`running` 记 `interrupted`、清 `tmp/`、SIGINT/SIGTERM 收尾与 30 秒强杀、孤儿进程核对
+33. 通知出口（桌面 + 一个 IM webhook，终态才发、失败不改判定）、边界用例（重复投递、时钟回拨、watch 溢出）、加速浸泡 ≥2 小时、文档与验收收口
+
+M3 约束：
+
+- `manual` 路径不依赖 daemon，`harness run` 行为不许变。
+- 触发源不直接起 run；一切经过队列与状态机。
+- 默认只绑 `127.0.0.1`、`--jobs 1`、同图串行；对外靠反代。
+- 重启不自动续跑 `running`，统一记 `interrupted`，续跑由人或 `queue retry` 决定。
+- 通知失败不改 run 判定；载荷不带连接表与 key。
+- 验收降级：机器常开（使用者保证），只验 `kill -9` 重启，**断电/重启自愈不验**、7 天浸泡压成 ≥2 小时加速浸泡，明写在 roadmap。
