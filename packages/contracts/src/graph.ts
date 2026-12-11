@@ -123,12 +123,25 @@ export interface Node {
   readonly tool?: string
 }
 
+export const RUN_FINISHED_MODES = ['success', 'failure', 'any'] as const
+export type RunFinishedMode = (typeof RUN_FINISHED_MODES)[number]
+export const TRIGGER_EVENTS = ['run-finished'] as const
+export type TriggerEvent = (typeof TRIGGER_EVENTS)[number]
+
 export type Trigger =
   | { readonly kind: 'manual' }
   | { readonly kind: 'cron'; readonly cron: string; readonly tz?: string }
   | { readonly kind: 'at'; readonly at: string }
   | { readonly kind: 'watch'; readonly glob: string }
   | { readonly kind: 'webhook'; readonly path: string }
+  | {
+      readonly kind: 'event'
+      readonly event: TriggerEvent
+      /** 只关心哪一张图的完成；省略即任何图。 */
+      readonly graph?: `${string}@${number}`
+      /** 缺省 `any`。 */
+      readonly on?: RunFinishedMode
+    }
 
 export interface GraphDef {
   readonly id: GraphId

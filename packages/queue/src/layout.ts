@@ -22,3 +22,5 @@ export const seenRoot = (dataRoot: string): string => join(queueRoot(dataRoot), 
 /** `watch` 的落点，不监 `graphs/`。 */
 export const inboxRoot = (dataRoot: string): string => join(queueRoot(dataRoot), 'inbox')
 export const daemonLock = (dataRoot: string): string => join(queueRoot(dataRoot), DAEMON_LOCK)
+/** webhook 的 HMAC 密钥；首次启用时生成。 */
+export const queueToken = (dataRoot: string): string => join(queueRoot(dataRoot), 'token')

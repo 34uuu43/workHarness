@@ -35,9 +35,9 @@ C 的代价是多一个常驻进程和一份 `data/queue/` 状态；换来的是
 ### 3.2 队列存储
 
 - 根目录 `data/queue/`，与 `runs/`、`cas/` 平级，同样归 `data/`，卸载保留。
-- 一个条目一个目录 `entries/<id>/`，`<id>` 为单调 ULID；目录里：
+- 一个条目一个目录 `<state>/<id>/`，`<id>` 为单调 ULID；目录里：
   - `entry.json`（不可变）：图引用 `<id>@<version>`、触发源与槽、输入快照、入队时间、去重键。
-  - `events.jsonl`（只追加，每次写后 `fsync`）：`claimed` / `started` / `finished` / `retry` / `dead`，带时间与原因。
+  - `events.jsonl`（只追加，每次写后 `fsync`）：`enqueued` / `claimed` / `started` / `retried` / `finished` / `dead` / `interrupted`，带时间与原因。
 - 状态就是条目目录所在的顶层目录：`pending/` → `claimed/` → `running/` → `done/`，失败终态进 `dead/`。同盘 `rename` 原子，崩溃后按目录重建状态，不靠内存。
 - 条目 id 与去重键分开：id 永远唯一，去重靠 `seen/<dedupeKey>` 索引（含 TTL），重复投递直接返回原 id。
 
@@ -70,12 +70,12 @@ C 的代价是多一个常驻进程和一份 `data/queue/` 状态；换来的是
 
 ### 3.6 触发源
 
-全部只投递，不直接起 run：
+全部只投递，不直接起 run。每个图 id 只 arm 最高版（版本是显式引用，旧版不再重复触发）：
 
 - `cron`：5 段（分 时 日 月 周）+ 图里的 `tz`，缺省本机时区。daemon 睡到下个整分再算，错过多个槽只补最近一个并记 `skippedSlots`。
-- `at`：ISO 时间，必须晚于入队时刻；一次性，触发后条目自删。
+- `at`：ISO 时间，必须晚于入队时刻；一次性，同时间点靠去重键不会重投（条目按终态保留 7 天，不物理自删）。daemon 重启时已过期就立即补投一次。
 - `watch`：轮询 `data/queue/inbox/<graph>/`（默认 2 秒），按 glob 匹配，同一路径 500ms 去抖；启动时先扫一遍存量，按内容哈希去重，不会因为重启重放已跑过的文件。
-- `webhook`：`POST /hook/<graph>`，默认只听 `127.0.0.1`。鉴权 `X-Wh-Timestamp` + `X-Wh-Signature: sha256=<HMAC>`，密钥在 `data/queue/token`（首次启动生成，权限收窄），时间窗 ±5 分钟。body 可选 `{"inputs": {...}}`。
+- `webhook`：`POST /hook/<graph>`，默认只听 `127.0.0.1`。鉴权 `X-Wh-Timestamp` + `X-Wh-Signature: sha256=<HMAC>`，签的是 `<timestamp>.<原始 body>`（时间戳 epoch 秒，也接受毫秒），密钥在 `data/queue/token`（首次启动生成，权限收窄），时间窗 ±5 分钟。body 可选 `{"inputs": {...}}`；同 `Idempotency-Key` 只产生一条，缺了按 body 哈希去重。
 - `event`：内部事件，首个是 `run-finished`（可配 `on: success|failure|any`），供"跑完再跑下一张"的链式图。
 
 ### 3.7 输入快照

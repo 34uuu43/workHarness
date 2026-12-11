@@ -13,12 +13,15 @@
 | `title` | text | 是 |  | structure/required | 一句话标题 |
 | `description` | text | 否 |  | schema/type | 补充说明，纯给人看 |
 | `defaultModel` | model | 否 |  | model/shape | 全图默认模型 `<连接名>/<模型>`；agent 节点可用 model 覆写 |
-| `trigger` | object | 是 |  | structure/required | 怎么启动：manual / cron / at / watch / webhook |
-| `trigger.kind` | string | 是 | manual / cron / at / watch / webhook | structure/trigger | 触发方式 |
+| `trigger` | object | 是 |  | structure/required | 怎么启动：manual / cron / at / watch / webhook / event |
+| `trigger.kind` | string | 是 | manual / cron / at / watch / webhook / event | structure/trigger | 触发方式 |
 | `trigger.cron` | string | 是 |  | trigger/cron | cron 表达式（kind: cron 时必填） |
 | `trigger.at` | string | 是 |  | trigger/at | 一次性时间点（kind: at 时必填） |
 | `trigger.glob` | string | 是 |  | trigger/glob | 监视的 glob（kind: watch 时必填） |
 | `trigger.path` | string | 是 |  | trigger/path | webhook 路径（kind: webhook 时必填） |
+| `trigger.event` | string | 是 | run-finished | trigger/event | 内部事件名（kind: event 时必填），目前只有 run-finished |
+| `trigger.graph` | string | 否 |  | trigger/event | 只关心这张图的完成 `<id>@<N>`；省略即任何图 |
+| `trigger.on` | string | 否 | success / failure / any | trigger/event | 完成判定：success / failure / any，缺省 any |
 | `trigger.tz` | string | 否 |  | trigger/tz | cron 的时区，IANA 名；缺省本机时区 |
 | `concurrency` | object | 是 |  | structure/required | 并发策略 |
 | `concurrency.maxConcurrentSessions` | positive-int | 是 |  | structure/concurrency | 同时在跑的会话数，硬顶 16；只有 agent 节点占会话 |

@@ -13,6 +13,8 @@
  * 本里程碑**不升** `schemaVersion`；升版要往 `MIGRATIONS` 里加一条迁移器。
  */
 
+import { RUN_FINISHED_MODES, TRIGGER_EVENTS } from '@wh/contracts'
+
 export type FieldKind =
   | 'slug'
   | 'text'
@@ -54,6 +56,7 @@ export type Owner =
   | 'trigger/at'
   | 'trigger/glob'
   | 'trigger/path'
+  | 'trigger/event'
   | 'trigger/tz'
   | 'trigger/extra'
   | 'version/extends'
@@ -127,7 +130,7 @@ const NODE_BUDGET_FIELDS: readonly FieldSpec[] = BUDGET_FIELDS.map((item) => ({
   owner: 'contract/budget' as const,
 }))
 
-export const TRIGGER_KINDS = ['manual', 'cron', 'at', 'watch', 'webhook'] as const
+export const TRIGGER_KINDS = ['manual', 'cron', 'at', 'watch', 'webhook', 'event'] as const
 export const NODE_KINDS = ['agent', 'tool', 'join'] as const
 export const ON_FAILURES = ['abort', 'keep-work', 'notify'] as const
 export const GATE_KINDS = ['human', 'assert', 'budget'] as const
@@ -185,7 +188,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
   }),
   obj(
     'trigger',
-    '怎么启动：manual / cron / at / watch / webhook',
+    '怎么启动：manual / cron / at / watch / webhook / event',
     'structure/required',
     [
       f({
@@ -227,6 +230,30 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
         when: { field: 'kind', equals: 'webhook' },
         owner: 'trigger/path',
         doc: 'webhook 路径（kind: webhook 时必填）',
+      }),
+      f({
+        name: 'event',
+        kind: 'string',
+        required: true,
+        when: { field: 'kind', equals: 'event' },
+        enum: TRIGGER_EVENTS,
+        owner: 'trigger/event',
+        doc: '内部事件名（kind: event 时必填），目前只有 run-finished',
+      }),
+      f({
+        name: 'graph',
+        kind: 'string',
+        when: { field: 'kind', equals: 'event' },
+        owner: 'trigger/event',
+        doc: '只关心这张图的完成 `<id>@<N>`；省略即任何图',
+      }),
+      f({
+        name: 'on',
+        kind: 'string',
+        when: { field: 'kind', equals: 'event' },
+        enum: RUN_FINISHED_MODES,
+        owner: 'trigger/event',
+        doc: '完成判定：success / failure / any，缺省 any',
       }),
       f({
         name: 'tz',

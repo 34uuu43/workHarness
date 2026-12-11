@@ -14,6 +14,7 @@ import {
   tmpRoot,
 } from './layout.ts'
 import {
+  INPUT_FROM,
   QUEUE_STATES,
   isResident,
   type EnqueueInput,
@@ -160,7 +161,26 @@ export class Queue {
     const now = input.now ?? Date.now()
     const key = input.dedupeKey.trim()
     if (key === '') throw new QueueError('queue-bad-input', '去重键不能为空')
+    if (
+      input.skippedSlots !== undefined &&
+      (!Number.isInteger(input.skippedSlots) || input.skippedSlots < 0)
+    ) {
+      throw new QueueError('queue-bad-input', `skippedSlots 不是非负整数：${input.skippedSlots}`)
+    }
     this.#graph(input.graph)
+
+    for (const [name, ref] of Object.entries(input.inputs ?? {})) {
+      if (name === '') throw new QueueError('queue-bad-input', '入参名不能为空')
+      if (!/^[0-9a-f]{64}$/.test(ref.sha256)) {
+        throw new QueueError('queue-bad-input', `入参 ${name} 的 sha256 不是 64 位小写十六进制`)
+      }
+      if (!Number.isInteger(ref.bytes) || ref.bytes < 0) {
+        throw new QueueError('queue-bad-input', `入参 ${name} 的字节数不是非负整数`)
+      }
+      if (!(INPUT_FROM as readonly string[]).includes(ref.from)) {
+        throw new QueueError('queue-bad-input', `入参 ${name} 的来路不认识：${ref.from}`)
+      }
+    }
 
     await this.init()
     const seen = join(seenRoot(this.dataRoot), sha256(key))
@@ -176,6 +196,7 @@ export class Queue {
       graph: { id: input.graph.id, version: input.graph.version },
       source: input.source,
       ...(input.slot === undefined ? {} : { slot: input.slot }),
+      ...(input.skippedSlots === undefined ? {} : { skippedSlots: input.skippedSlots }),
       inputs: { ...input.inputs },
       dedupeKey: key,
       enqueuedAt: now,

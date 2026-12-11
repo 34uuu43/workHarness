@@ -1,4 +1,6 @@
+import { RUN_FINISHED_MODES, TRIGGER_EVENTS } from '@wh/contracts'
 import { asRecord, asString, type Ctx } from '../types.ts'
+import { parseRef } from '../version.ts'
 import { TRIGGER_KINDS } from '../schema/v1.ts'
 import { parseCron, validAt, validGlob, validPath, validTimeZone } from '../recur.ts'
 
@@ -9,6 +11,7 @@ const KEYS: Record<string, readonly string[]> = {
   at: ['at'],
   watch: ['glob'],
   webhook: ['path'],
+  event: ['event', 'graph', 'on'],
 }
 
 /**
@@ -126,6 +129,53 @@ export function trigger(ctx: Ctx): void {
         'webhook 路径要以 `/` 开头，且不含空白、查询串与 `..`',
         '只允许字母、数字与 `._~/-`，不超过 120 字符',
       )
+    }
+  }
+
+  if (kind === 'event') {
+    const rawEvent = spec['event']
+    if (rawEvent === undefined) {
+      ctx.report(
+        'trigger/event',
+        'error',
+        'empty-trigger',
+        ['trigger', kind],
+        '触发 event 必须带 `event`',
+        `目前只有 ${TRIGGER_EVENTS.join('、')}`,
+      )
+    } else if (!(TRIGGER_EVENTS as readonly unknown[]).includes(rawEvent)) {
+      ctx.report(
+        'trigger/event',
+        'error',
+        'event-bad',
+        ['trigger', 'event'],
+        `不认识这个事件：${String(rawEvent)}`,
+        `只认：${TRIGGER_EVENTS.join('、')}`,
+      )
+    }
+    const on = spec['on']
+    if (on !== undefined && !(RUN_FINISHED_MODES as readonly unknown[]).includes(on)) {
+      ctx.report(
+        'trigger/event',
+        'error',
+        'event-on-bad',
+        ['trigger', 'on'],
+        `on 只能是 ${RUN_FINISHED_MODES.join('/')}：${String(on)}`,
+      )
+    }
+    const graph = asString(spec['graph'])
+    if (graph !== undefined) {
+      const ref = parseRef(graph)
+      if (typeof ref === 'string' || ref.version === undefined) {
+        ctx.report(
+          'trigger/event',
+          'error',
+          'event-graph-bad',
+          ['trigger', 'graph'],
+          'event.graph 必须写成 `<id>@<N>`',
+          '省略表示任何图都触发',
+        )
+      }
     }
   }
 }

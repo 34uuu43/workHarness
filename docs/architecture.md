@@ -37,11 +37,14 @@ data/
       pack.json   # 输入清单 + 哈希，回放与审计依据
   queue/
     pending|claimed|running|done|dead/<id>/  # 目录所在层就是状态
-      entry.json  # 不可变：图引用、触发源、去重键、入参
+      entry.json  # 不可变：图引用、触发源、去重键、入参的 CAS 哈希、跳过的 cron 槽数
       events.jsonl # 只追加并 fsync
     seen/<sha256>  # 去重索引，值是该键的条目 id，终态保留 7 天
-    tmp/ inbox/    # 入队临时目录、watch 落点
+    tmp/ inbox/    # 入队临时目录、watch 落点（`inbox/<graph>/`）
+    token          # webhook 的 HMAC 密钥，首次启用时生成
 ```
+
+触发源（cron / at / watch / webhook / event）只往队列里投条目，**不直接起 run**；执行只有 daemon 的认领循环一条路，跑的还是 `runGraph`。投递与执行分开，重复投递只会命中去重键。契约见 [ADR-0010](adr/0010-triggers-and-queue.md)。
 
 节点看不到父目录，也不会知道兄弟存在过 —— 除非父节点把兄弟的产物塞进它的 `inbox`。
 

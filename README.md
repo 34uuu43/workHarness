@@ -84,15 +84,33 @@ pnpm harness board <runId>                   # 一屏看谁在跑、谁卡住、
 pnpm harness trace <runId> <node>            # 单节点：状态事件、brief、日志
 pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志重放，入参要重新给；请求对不上报 replay-diverged
 
-# 队列：只投递，不执行（daemon 还没接，见 docs/adr/0010）
-pnpm harness queue add <id>@<N> --input k=文本   # 入队一条，`--dedupe` 同键只留一个
+# 队列：触发只投递，执行只有 daemon 的认领循环（见 docs/adr/0010）
+pnpm harness queue add <id>@<N> --input k=文本   # 入队一条；`--input-file k=path` 拷文件，`--dedupe` 同键只留一个
 pnpm harness queue list [state]              # 看 pending/claimed/running/done/dead
 pnpm harness queue show <id>                 # 单条：来源、去重键、事件
 pnpm harness queue retry <id>                # 死信拉回 pending
-pnpm harness daemon [--jobs N] [--once]      # 认领队列并跑；闸门自动放行，单实例
+pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领队列并跑；闸门自动放行，单实例
 ```
 
 `--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。
+
+### 无人值守
+
+图里的 `trigger` 只负责投递，执行只有 `runGraph` 一条路；`run` 行为不变。
+
+| 触发      | 落点 / 去重键                                                                         |
+| --------- | ------------------------------------------------------------------------------------- |
+| `cron`    | 按图里的 `tz` 算槽，同槽只跑一次；睡眠错过多个槽只补最近一个，跳过数记 `skippedSlots` |
+| `at`      | 到点一次；重启时已过期就立即补投，同时间点不重投                                      |
+| `watch`   | 轮询 `data/queue/inbox/<graph>/`，glob 匹配、500ms 去抖、按内容哈希去重               |
+| `webhook` | `POST /hook/...`，缺省只绑 `127.0.0.1`（`--host` 才对外）；HMAC 见下                  |
+| `event`   | 内部 `run-finished`，可用 `on: success\|failure\|any` 与 `graph: <id>@<N>` 收窄       |
+
+- 入队即把输入字节放进 CAS，认领时读回并重算哈希，文件事后被改也不影响这一跑。
+- 必填入参缺、给了图上没声明的入参、超 24 文件 / 256 KB，一律在入队时以 `enqueue-invalid` / `pack-overflow` 拒。
+- webhook 密钥首次启用时生成在 `data/queue/token`（权限 0600）。签名串是 `<X-Wh-Timestamp>.<body>`，`X-Wh-Signature: sha256=<hex>`，时间窗 ±5 分钟；同 `Idempotency-Key` 只产生一条。
+- 只跑每个图 id 的最高版；跨图 webhook 路径重复、watch 图第二个必填入参，daemon 启动时就拒。
+- `--once` 先补投错过的 cron/at，再排干当前队列，给 CI 与排障用。
 
 闸门想自己在真机上验一遍：`tsx scripts/gate-check.ts <data> <provider.json> <topic.txt>` 会停在 human 闸门并取消，再用 `harness resume <runId>` 收尾（图是 `graphs/gate-check/v1.yaml`）。
 
