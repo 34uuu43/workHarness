@@ -35,6 +35,12 @@ data/
       out/        # 声明的产出，只有这些能上去
       work/       # cwd，草稿自由丢弃
       pack.json   # 输入清单 + 哈希，回放与审计依据
+  queue/
+    pending|claimed|running|done|dead/<id>/  # 目录所在层就是状态
+      entry.json  # 不可变：图引用、触发源、去重键、入参
+      events.jsonl # 只追加并 fsync
+    seen/<sha256>  # 去重索引，值是该键的条目 id，终态保留 7 天
+    tmp/ inbox/    # 入队临时目录、watch 落点
 ```
 
 节点看不到父目录，也不会知道兄弟存在过 —— 除非父节点把兄弟的产物塞进它的 `inbox`。

@@ -9,6 +9,7 @@
     { "path": "../contracts" },
     { "path": "../platform" },
     { "path": "../graph" },
+    { "path": "../queue" },
     { "path": "../runs" },
     { "path": "../executors/opencode-acp" }
   ]

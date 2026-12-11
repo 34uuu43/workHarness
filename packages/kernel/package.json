@@ -13,6 +13,7 @@
     "@wh/executor-acp": "workspace:*",
     "@wh/graph": "workspace:*",
     "@wh/platform": "workspace:*",
+    "@wh/queue": "workspace:*",
     "@wh/runs": "workspace:*",
     "commander": "^15.0.0",
     "yaml": "2.8.1"

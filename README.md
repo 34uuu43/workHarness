@@ -48,6 +48,7 @@ packages/graph*       # YAML 严格解析、DSL 校验、深度、lint
 packages/runs*        # board、pack 物化/冻结、CAS、摘要校验、spawn 控制器、调度器
 packages/sandbox*     # job object 围栏、NTFS 写保护 ACL、降级 taskkill/进程组
 packages/platform*    # 平台能力矩阵与探测
+packages/queue*       # 持久队列：条目即目录、去重索引、状态机（daemon 见 M3 后续步）
 packages/executors/
   opencode-acp*       # 主执行器：每节点一个 ACP 会话
 graphs/               # 图定义（仅追加，带版本）
@@ -82,6 +83,11 @@ pnpm harness run graphs/_reference/v1.yaml \
 pnpm harness board <runId>                   # 一屏看谁在跑、谁卡住、产出了什么
 pnpm harness trace <runId> <node>            # 单节点：状态事件、brief、日志
 pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志重放，入参要重新给；请求对不上报 replay-diverged
+
+# 队列：只投递，不执行（daemon 还没接，见 docs/adr/0010）
+pnpm harness queue add <id>@<N> --input k=v  # 入队一条，`--dedupe` 同键只留一个
+pnpm harness queue list [state]              # 看 pending/claimed/running/done/dead
+pnpm harness queue show <id>                 # 单条：来源、去重键、事件
 ```
 
 `--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。
