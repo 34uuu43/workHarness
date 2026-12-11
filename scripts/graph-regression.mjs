@@ -3,7 +3,8 @@
  * 按改动面跑图回归：`origin/main...HEAD`（或 push 的 before）改到哪张图就查哪张。
  *
  * 确定性部分（`fixtures check`）永远跑；真模型部分（`regression --require-all`）
- * 要有 `WH_PROVIDER_JSON` / `WH_MODEL`，缺了就 `::warning::` 降级，不红。
+ * 要有 `WH_CONNECTIONS_JSON`（整张连接表），缺了就 `::warning::` 降级，不红。
+ * 回归不传 `--model`：跑的就是图里的绑定，表把同样的名字映到当前环境。
  */
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -43,9 +44,26 @@ const changedGraphs = (base) => {
  * 真模型部分的前置探测。任何一道不通都只告警 —— 托管 runner 连不到内网，
  * 不能把环境问题算成代码问题。返回缺什么，齐了就返回 `null`。
  */
-const missingForModel = async (providerJson, model) => {
-  if (providerJson === '') return '缺 WH_PROVIDER_JSON'
-  if (model === '') return '缺 WH_MODEL'
+const missingForModel = async (connectionsJson) => {
+  if (connectionsJson === '') return '缺 WH_CONNECTIONS_JSON'
+  let table
+  try {
+    table = JSON.parse(connectionsJson)
+  } catch {
+    return 'WH_CONNECTIONS_JSON 不是合法 JSON'
+  }
+  if (typeof table !== 'object' || table === null || Array.isArray(table)) {
+    return 'WH_CONNECTIONS_JSON 不是对象'
+  }
+  const entries = Object.values(table).filter(
+    (entry) => typeof entry === 'object' && entry !== null,
+  )
+  if (entries.length === 0) return 'WH_CONNECTIONS_JSON 是空表'
+  const baseURL = entries
+    .map((entry) => entry.baseURL ?? (entry.options && entry.options.baseURL))
+    .find((base) => typeof base === 'string' && base !== '')
+  if (baseURL === undefined) return 'WH_CONNECTIONS_JSON 里没有任何 baseURL'
+
   // `opencode` 在 Windows 上是个 `.cmd` 垫片，探测得走 shell。
   const probe = spawnSync('opencode', ['--version'], {
     encoding: 'utf8',
@@ -54,13 +72,6 @@ const missingForModel = async (providerJson, model) => {
   })
   if (probe.status !== 0) return 'runner 没装 opencode 执行器'
 
-  let baseURL
-  try {
-    baseURL = JSON.parse(providerJson).baseURL
-  } catch {
-    return 'WH_PROVIDER_JSON 不是合法 JSON'
-  }
-  if (typeof baseURL !== 'string' || baseURL === '') return 'WH_PROVIDER_JSON 里没有 baseURL'
   try {
     const response = await fetch(`${baseURL.replace(/\/+$/, '')}/models`, {
       signal: AbortSignal.timeout(8000),
@@ -102,42 +113,28 @@ const skipModel = (why) => {
   if (targets.length > 0) warn(`${why}，跳过真模型回归（确定性部分已跑）`)
 }
 
-const providerJson = process.env['WH_PROVIDER_JSON'] ?? ''
-const model = process.env['WH_MODEL'] ?? ''
+const connectionsJson = process.env['WH_CONNECTIONS_JSON'] ?? ''
 
 /**
- * 真模型部分的三道前置：执行器在、secret 全、provider 连得上。
+ * 真模型部分的三道前置：执行器在、连接表在、表里第一个端点在。
  */
-const reason = await missingForModel(providerJson, model)
+const reason = await missingForModel(connectionsJson)
 if (reason !== null) skipModel(reason)
 
 const data = await mkdtemp(join(tmpdir(), 'wh-regression-'))
 try {
-  let provider
+  let connections
   if (reason === null) {
-    provider = join(data, 'provider.json')
-    await writeFile(provider, providerJson, 'utf8')
+    connections = join(data, 'connections.json')
+    await writeFile(connections, connectionsJson, 'utf8')
   }
   for (const id of targets) {
     report(await run(['fixtures', 'check', id], { WH_GRAPHS: graphs }), `fixtures check ${id}`)
-    if (provider === undefined) continue
+    if (connections === undefined) continue
     report(
-      await run(
-        [
-          'regression',
-          id,
-          '--require-all',
-          '--data',
-          data,
-          '--model',
-          model,
-          '--provider',
-          provider,
-        ],
-        {
-          WH_GRAPHS: graphs,
-        },
-      ),
+      await run(['regression', id, '--require-all', '--data', data, '--connections', connections], {
+        WH_GRAPHS: graphs,
+      }),
       `regression ${id}`,
     )
   }

@@ -36,9 +36,9 @@ function stub(
 const writes = (text: string) => async (_id: string, out: string) =>
   writeFile(join(out, 'summary.md'), text, 'utf8')
 
-/** 录一份干净的 fixture。 */
+/** 录一份干净的 fixture；带录制时的模型，溯源用。 */
 async function record(summary = '结论：完成', mustContain?: string[]): Promise<void> {
-  await fakeRun(graphs, data, RUN, 'demo', GRAPH('demo', 1), summary)
+  await fakeRun(graphs, data, RUN, 'demo', GRAPH('demo', 1), summary, 'deep/m')
   await recordFixtures({
     dataRoot: data,
     graphsRoot: graphs,
@@ -101,6 +101,25 @@ describe('regression', () => {
     const report = await run([], writes('换了内容'))
     expect(report.nodes[0]?.verdict).toBe('fail')
     expect(report.nodes[0]?.reason).toContain('结论')
+  })
+
+  it('fixture 记下录制时的模型，换了绑定只提示不拦', async () => {
+    await record()
+    const file = join(fixtureDir(graphs, 'demo', 'root' as NodeId), 'fixture.yaml')
+    expect(await readFile(file, 'utf8')).toMatch(/model: deep\/m/)
+    // 模拟 fixture 是别的模型录的
+    await writeFile(
+      file,
+      (await readFile(file, 'utf8')).replace('model: deep/m', 'model: other/x'),
+      'utf8',
+    )
+
+    const report = await run([], writes('结论：完成'))
+    expect(report.ok).toBe(true)
+    expect(report.notes.map((note) => note.code)).toContain('fixture-model-drift')
+    expect(report.notes.find((note) => note.code === 'fixture-model-drift')?.reason).toContain(
+      'other/x',
+    )
   })
 
   it('--require-all 缺 fixture 直接失败', async () => {

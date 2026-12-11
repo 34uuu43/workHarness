@@ -53,6 +53,7 @@ export async function fakeRun(
   id: string,
   text: string,
   summary = '结论：完成',
+  model?: string,
 ): Promise<void> {
   const file = graphPath(graphs, id, 1)
   await writeFile(file, text, 'utf8')
@@ -63,6 +64,10 @@ export async function fakeRun(
   const pack = await planPack({ node, depth: 0, resolve: async () => note, now: 1 })
   const dir = nodeDir(data, runId, node.id)
   await mkdir(outDir(data, runId, node.id), { recursive: true })
+  if (model !== undefined) {
+    await mkdir(join(dir, 'agent'), { recursive: true })
+    await writeFile(join(dir, 'agent', 'opencode.json'), JSON.stringify({ model }), 'utf8')
+  }
   await writePack(dir, pack)
   const bytes = Buffer.from(summary, 'utf8')
   await writeFile(join(outDir(data, runId, node.id), 'summary.md'), bytes)

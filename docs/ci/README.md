@@ -49,18 +49,19 @@ gh api -X DELETE repos/34uuu43/workHarness/rulesets/<id>
 
 真模型回归放在 `verify` 里跑（`verify (ubuntu-latest)` 本身就是 required check，不另动规则集），只对 `origin/main...HEAD` 改到的图逐张跑。
 
-- `WH_PROVIDER_JSON`（**secret**，provider JSON 原文，含 key）与 `WH_MODEL`（**variable**）是前提。
-- 缺这两个（fork PR、dependabot）时降级为只跑确定性部分（lint、diff、迁移对账、fixture 哈希），并打 `::warning::`，不红。
+- `WH_CONNECTIONS_JSON`（**secret**，整张连接表原文，含 key）是前提。
+- 回归不传 `--model`：跑的就是图里的绑定；表把图里同一个名字映到当前环境。`WH_MODEL` 只在手工临时改一跑时才用。
+- 缺表（fork PR、dependabot）时降级为只跑确定性部分（lint、diff、迁移对账、fixture 哈希），并打 `::warning::`，不红。
 - provider 在自己内网（RFC1918 私有地址），托管 runner 连不上，见下节。
-- 确定性守关还得靠 `scripts/graph-gate-check.mjs`：临时目录里塞未知字段、删迁移条目，断言 lint 非零退出 —— 门会不会拦，是被验过的。
+- 确定性守关还得靠 `scripts/graph-gate-check.mjs`：临时目录里塞未知字段、删迁移条目、写坏模型名，断言 lint 非零退出 —— 门会不会拦，是被验过的。
 
 ### 模型连接怎么给
 
 本地与 CI 都用**连接表**：`{ "<名字>": { baseURL | options, models, npm? } }`，形状见 [`connections.example.json`](connections.example.json)。名字是图里 `provider/model` 的前缀，地址与 key 只活在表里；本地放 `connections.json`（已 gitignore），整张表原文进 secret。
 
-> 第 22 步只落地了读取与校验，CI 脚本仍按单条目 `WH_PROVIDER_JSON` 读；第 24 步切到 `WH_CONNECTIONS_JSON`，在那之前别按新变量去配。
+图里写 `deep/some-model` 这样的绑定，本地表可以把 `deep` 指到内网、CI 的 secret 把同名条目指到公网端点，图与迁移文件不用动。回归按当前绑定跑，fixture 里记的模型只是溯源；对不上只打 `fixture-model-drift` 提示，不拦。
 
-只有一个连接时可以继续用单条目 **provider JSON**（`name` / `baseURL` / `npm` / `models`，鉴权加 `options.apiKey`），走 `--provider`，条目名取文件里的 `name`；形状见 [`provider.example.json`](provider.example.json)。两种来源同名即错。
+只有一个连接时仍可用单条目 **provider JSON**（`name` / `baseURL` / `npm` / `models`，鉴权加 `options.apiKey`），走 `--provider`，条目名取文件里的 `name`；形状见 [`provider.example.json`](provider.example.json)。两种来源同名即错。
 
 地址因此不进仓库，只活在 secret 的 `baseURL` 里。示例文件里的 `<内网地址>` / `<模型名>` 是占位。
 

@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path'
 import {
   assertPackSize,
   normalizeAlias,
+  parseModel,
   type ContextPack,
   type Node,
   type NodeId,
@@ -46,6 +47,8 @@ export interface Fixture {
     readonly node: NodeId
     readonly version: number
     readonly graphSha?: string
+    /** 录这一跑时执行器真正用的模型，只作溯源。 */
+    readonly model?: string
   }
   readonly inputs: readonly FixtureInput[]
   readonly outputs: readonly { path: string; mediaType: string; bytes: number; sha256: string }[]
@@ -95,6 +98,18 @@ function runStart(lines: readonly BoardLine[]): { id: string; version: number; s
     id: event.graph.id as string,
     version: event.graph.version,
     ...(event.graphSha === undefined ? {} : { sha: event.graphSha }),
+  }
+}
+
+/** 录下这一跑真正用的模型：执行器写在节点的 `agent/opencode.json` 里。形状不对就当没录。 */
+async function usedModel(dir: string): Promise<string | undefined> {
+  const raw = await readFile(join(dir, 'agent', 'opencode.json'), 'utf8').catch(() => null)
+  if (raw === null) return undefined
+  try {
+    const value = (JSON.parse(raw) as Record<string, unknown>)['model']
+    return typeof value === 'string' && parseModel(value) !== null ? value : undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -157,6 +172,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordResu
     const source = nodeDir(dataRoot, runId, node)
     const pack = await readPack(source)
     assertPackSize(pack.entries)
+    const model = await usedModel(source)
 
     const summary = done.event.outputs.find((output) => output.path === 'summary.md')
     if (summary === undefined) throw new FixtureError(`${node} 没有 summary.md 产物，录不了`)
@@ -186,6 +202,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordResu
         node,
         version: start.version,
         ...(start.sha === undefined ? {} : { graphSha: start.sha }),
+        ...(model === undefined ? {} : { model }),
       },
       inputs: pack.entries.map((entry) => ({
         as: entry.as,
