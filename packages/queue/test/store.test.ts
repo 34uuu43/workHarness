@@ -1,5 +1,6 @@
 import { graphId, runId, type GraphId } from '@wh/contracts'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -263,6 +264,53 @@ describe('状态机', () => {
     await expect(queue.get('nope')).rejects.toMatchObject({ code: 'queue-missing' })
   })
 
+  it('recover 可带回退重投，也可直接落死信', async () => {
+    const { id } = await queue.enqueue(input())
+    await queue.claim(id)
+    await queue.start(id, runId('run-1'))
+
+    const at = await queue.recover(id, 'daemon 被 kill -9', 1000)
+    expect(at).toBe('pending')
+    expect(await stateOf(id)).toBe('pending')
+    expect(await queue.attempts(id)).toBe(1)
+    expect(await queue.retryAt(id)).toBeGreaterThan(Date.now())
+    expect((await queue.events(id)).slice(-2)).toMatchObject([
+      { kind: 'interrupted', reason: 'daemon 被 kill -9' },
+      { kind: 'retried', reason: 'daemon 被 kill -9' },
+    ])
+
+    await queue.claim(id)
+    await queue.start(id, runId('run-2'))
+    expect(await queue.recover(id, '又断了')).toBe('dead')
+    expect(await stateOf(id)).toBe('dead')
+    expect((await queue.events(id)).at(-1)).toMatchObject({
+      kind: 'interrupted',
+      reason: '又断了',
+    })
+  })
+
+  it('recover 只接在途', async () => {
+    const { id } = await queue.enqueue(input())
+    await expect(queue.recover(id, 'x')).rejects.toMatchObject({ code: 'queue-conflict' })
+    await expect(queue.recover(id, 'x', -1)).rejects.toMatchObject({ code: 'queue-bad-input' })
+  })
+
+  it('sweepSeen 只清过期的终态索引，在途留着', async () => {
+    const quick = new Queue(root, { dedupeTtlMs: 0 })
+    const done = await quick.enqueue(input({ dedupeKey: 'done#1' }))
+    await quick.claim(done.id)
+    await quick.start(done.id, runId('run-1'))
+    await quick.finish(done.id, 'done')
+    const pending = await quick.enqueue(input({ dedupeKey: 'pending#1' }))
+
+    // mtime 还得真的过期：把终态索引往过去拨。
+    const goneIndex = join(seenRoot(root), createHash('sha256').update('done#1').digest('hex'))
+    await utimes(goneIndex, 1, 1)
+
+    expect(await quick.sweepSeen()).toBe(1)
+    await expect(readFile(goneIndex, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await quick.stateOf(pending.id)).toBe('pending')
+  })
   it('entry.json 被写坏报 queue-corrupt', async () => {
     const { id } = await queue.enqueue(input())
     await writeFile(join(entryDir(root, 'pending', id), ENTRY_FILE), '{')

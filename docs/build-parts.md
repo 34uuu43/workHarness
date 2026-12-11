@@ -65,7 +65,7 @@ M2.5 约束：
 29. ~~daemon 骨架：单实例锁、认领循环、`--jobs`、同图串行、闸门自动放行并把说明进通知；`run` 路径零改动~~（已完成；通知出口本体在 33，现在放行只写日志；`queue retry` 一并接上）
 30. ~~触发源：cron / at / watch 轮询与去抖 / webhook 回环 + HMAC / `run-finished` 事件；入队即把输入快照进 CAS，非法输入 `enqueue-invalid`~~（已完成；只跑每个图 id 的最高版，跨图 webhook 路径与 watch 第二必填入参在 daemon 启动时拒，睡眠跳过的 cron 槽记 `skippedSlots`，`--once` 先补投再排干）
 31. ~~重试与总闸：可重试失败 `1m/5m/15m` 退避、最多 3 次、死信与 `queue retry`；条目墙钟 `budget.wallMs + 60s` 到点掐整跑~~（已完成；可重试码是白名单，`WH_BACKOFF_MS` 可改间隔，墙钟记 `budget-exceeded` 且不重试）
-32. 恢复与清扫：清 `tmp/`、孤儿进程与残留 staging 核对（`claimed`/`running` 记 `interrupted` 与 SIGINT/SIGTERM 收尾已在 29）
+32. ~~恢复与清扫：清 `tmp/`、孤儿进程与残留 staging 核对（`claimed`/`running` 记 `interrupted` 与 SIGINT/SIGTERM 收尾已在 29）~~（已完成；接管按重试策略回 `pending` 或落死信，过期 `seen` 顺手清，staging 只计数不删）
 33. 通知出口（桌面 + 一个 IM webhook，终态才发、失败不改判定）、边界用例（重复投递、时钟回拨、watch 溢出）、加速浸泡 ≥2 小时、文档与验收收口
 
 M3 约束：

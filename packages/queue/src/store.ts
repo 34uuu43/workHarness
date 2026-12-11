@@ -355,6 +355,60 @@ export class Queue {
     await appendEvent(dir, { at: now, kind: 'interrupted', reason })
   }
 
+  /**
+   * 启动接管：先把 `claimed` / `running` 记 `interrupted`，再按重试策略决定去向。
+   * 给了退避就回 `pending` 并写 `retried`，否则直接落 `dead`。
+   * 「不自动续跑」指的是不接着原 run，重试是另起一跑。
+   */
+  async recover(
+    id: string,
+    reason: string,
+    retryMs?: number,
+    now = Date.now(),
+  ): Promise<'pending' | 'dead'> {
+    if (retryMs !== undefined && (!Number.isFinite(retryMs) || retryMs < 0)) {
+      throw new QueueError('queue-bad-input', `退避时长不合法：${retryMs}`)
+    }
+    const state = await this.stateOf(id)
+    if (state !== 'claimed' && state !== 'running') {
+      throw new QueueError(
+        'queue-conflict',
+        `${id} 当前是 ${state ?? '不存在'}，不是 claimed/running`,
+      )
+    }
+    if (retryMs === undefined) {
+      const dir = await this.#move(id, state, 'dead')
+      await appendEvent(dir, { at: now, kind: 'interrupted', reason })
+      return 'dead'
+    }
+    const dir = await this.#move(id, state, 'pending')
+    const at = now + retryMs
+    await truncateDurable(join(dir, RETRY_FILE), String(at))
+    await appendEvent(dir, { at: now, kind: 'interrupted', reason })
+    await appendEvent(dir, { at: now, kind: 'retried', reason, retryAt: at })
+    return 'pending'
+  }
+
+  /**
+   * 清过期去重索引：只清终态或指向已消失条目的；在途条目留着。
+   * 条目本身按 ADR 保留 7 天，不在这里物理删。
+   */
+  async sweepSeen(now = Date.now()): Promise<number> {
+    const dir = seenRoot(this.dataRoot)
+    let removed = 0
+    for (const name of await readdir(dir).catch(() => [] as string[])) {
+      const file = join(dir, name)
+      const info = await stat(file).catch(() => undefined)
+      if (info === undefined || now - info.mtimeMs < this.#ttl) continue
+      const id = (await readFile(file, 'utf8').catch(() => '')).trim()
+      const state = isEntryId(id) ? await this.stateOf(id) : undefined
+      if (state !== undefined && isResident(state)) continue
+      await rm(file, { force: true })
+      removed += 1
+    }
+    return removed
+  }
+
   async #entry(id: string, state: QueueState): Promise<QueueEntry> {
     const entry = await readJson<QueueEntry>(join(entryDir(this.dataRoot, state, id), ENTRY_FILE))
     if (entry.id !== id) {

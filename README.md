@@ -113,6 +113,7 @@ pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领
 - `--once` 先补投错过的 cron/at，再排干当前队列，给 CI 与排障用。
 - 可重试失败（执行器起不来、CAS/IO 瞬时错、看护进程异常）按 `1m → 5m → 15m` 重投，最多 3 次；用完进死信，人工 `queue retry` 清零计数。`WH_BACKOFF_MS` 可改间隔（逗号分隔毫秒）。
 - 条目墙钟 = 图 `budget.wallMs` + 60 秒宽限，到点掐整跑并记 `budget-exceeded`，不重试。
+- 重启接管：先清 `data/queue/tmp/` 与过期去重索引；上次被强杀的 `claimed`/`running` 记 `interrupted`，还有重试次数就回 `pending` 等退避，否则进死信。`runs/` 里的节点 staging 不删，`harness trace` 仍可看。孤儿进程由 job object / 进程组在父进程死时一并收掉。
 
 闸门想自己在真机上验一遍：`tsx scripts/gate-check.ts <data> <provider.json> <topic.txt>` 会停在 human 闸门并取消，再用 `harness resume <runId>` 收尾（图是 `graphs/gate-check/v1.yaml`）。
 
