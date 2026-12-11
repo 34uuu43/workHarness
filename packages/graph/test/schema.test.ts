@@ -17,11 +17,8 @@ defaultModel: deep/m
 title: schema 覆盖率基准
 description: 只给测试用
 trigger:
-  kind: manual
+  kind: cron
   cron: "0 9 * * *"
-  at: "2026-01-01T00:00"
-  glob: "src/**"
-  path: "/hook"
   tz: UTC
 concurrency:
   maxConcurrentSessions: 1

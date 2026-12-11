@@ -9,6 +9,7 @@ import { schema } from './rules/schema.ts'
 import { version } from './rules/version.ts'
 import { migration } from './rules/migration.ts'
 import { structure } from './rules/structure.ts'
+import { trigger } from './rules/trigger.ts'
 import { model } from './rules/model.ts'
 import { contract } from './rules/contract.ts'
 import { edges } from './rules/edges.ts'
@@ -22,6 +23,7 @@ const RULES = [
   version,
   migration,
   structure,
+  trigger,
   model,
   contract,
   edges,

@@ -60,7 +60,7 @@ M2.5 约束：
 触发只投递，执行只有 `runGraph` 一条路；队列在 `data/queue/`，与 `runs/`、`cas/` 平级。
 
 26. ~~ADR-0010 落文档 + 本表续写 + roadmap 口径（纯文档，草案待批）~~（已完成）
-27. `trigger` 严格校验：cron 段数与时区、`at` 必须未来、`watch` glob 与根、`webhook` 路径唯一、`manual` 不动；坏触发在 lint 阶段红
+27. ~~`trigger` 严格校验：cron 段数与时区、`at` 必须是带偏移的真实时间（已过去告警）、`watch` glob 与根、`webhook` 路径形状、`manual` 不动；坏触发在 lint 阶段红~~（已完成；`webhook` 路径跨图唯一留给 daemon 加载时判，lint 只管形状）
 28. 队列存储与状态机：`entries/<id>/entry.json` + 只追加 `events.jsonl`、顶层目录即状态、`seen` 去重索引与 TTL、ULID、原子 rename；`queue list/show` 与 `--once`
 29. daemon 骨架：单实例锁、认领循环、`--jobs`、同图串行、闸门自动放行并把说明进通知；`run` 路径零改动
 30. 触发源：cron / at / watch 轮询与去抖 / webhook 回环 + HMAC / `run-finished` 事件；入队即把输入快照进 CAS，非法输入 `enqueue-invalid`

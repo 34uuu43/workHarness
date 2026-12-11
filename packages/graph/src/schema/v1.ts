@@ -50,6 +50,12 @@ export type Owner =
   | 'model/shape'
   | 'model/missing'
   | 'model/not-agent'
+  | 'trigger/cron'
+  | 'trigger/at'
+  | 'trigger/glob'
+  | 'trigger/path'
+  | 'trigger/tz'
+  | 'trigger/extra'
   | 'version/extends'
   | 'version/removed'
 
@@ -195,7 +201,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
         kind: 'string',
         required: true,
         when: { field: 'kind', equals: 'cron' },
-        owner: 'structure/trigger',
+        owner: 'trigger/cron',
         doc: 'cron 表达式（kind: cron 时必填）',
       }),
       f({
@@ -203,7 +209,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
         kind: 'string',
         required: true,
         when: { field: 'kind', equals: 'at' },
-        owner: 'structure/trigger',
+        owner: 'trigger/at',
         doc: '一次性时间点（kind: at 时必填）',
       }),
       f({
@@ -211,7 +217,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
         kind: 'string',
         required: true,
         when: { field: 'kind', equals: 'watch' },
-        owner: 'structure/trigger',
+        owner: 'trigger/glob',
         doc: '监视的 glob（kind: watch 时必填）',
       }),
       f({
@@ -219,15 +225,14 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
         kind: 'string',
         required: true,
         when: { field: 'kind', equals: 'webhook' },
-        owner: 'structure/trigger',
+        owner: 'trigger/path',
         doc: 'webhook 路径（kind: webhook 时必填）',
       }),
       f({
         name: 'tz',
         kind: 'string',
-        owner: 'passthrough',
-        why: '时区至今只有 cron 用得上，运行期未接',
-        doc: '时区',
+        owner: 'trigger/tz',
+        doc: 'cron 的时区，IANA 名；缺省本机时区',
       }),
     ],
     { required: true },
