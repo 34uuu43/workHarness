@@ -1,7 +1,7 @@
 id: reference
 version: 3
 schemaVersion: 1
-defaultModel: deep/m
+defaultModel: deep/deepseek-v4-pro
 title: 主题调研最小样例
 description: 两份独立取材，合成一条结论，再发布；取材按节点分连接
 trigger:
@@ -22,7 +22,7 @@ nodes:
   - id: web
     kind: agent
     executor: opencode-acp
-    model: deep/m
+    model: deep/deepseek-v4-pro
     contract:
       objective: 收集 inbox/topic.md 里主题的公开报道，优先最近一年
       format: out/summary.md 为要点列表，每条带链接
@@ -41,7 +41,7 @@ nodes:
   - id: docs
     kind: agent
     executor: opencode-acp
-    model: local/m
+    model: local/deepseek-v4-pro
     contract:
       objective: |
         从 `inbox/topic.md` 出发，在仓库 `docs/` 里找同主题材料，整理成条目列表。

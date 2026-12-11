@@ -2,7 +2,6 @@ from:
   run: 20261210102109-q525vu
   node: publish
   version: 1
-  model: deep/m
   graphSha: 9199c8a007d8
 inputs:
   - as: digest.md

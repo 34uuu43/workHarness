@@ -31,7 +31,7 @@ harness graph lint graphs                            # 迁移缺一条、kind �
 - 删节点写 `nodes[<下标>]`、加节点写 `nodes[<下标>].id`，同一位置改名两条都写。
 - 删父版字段写 `removed: true`，不能只写"改了"。
 - 合并后全规则重跑，findings 会指回来源文件与行号；漏字段退到最近锚点，按提示回原处补。
-- 改模型（`node.model` / `graph.defaultModel`）同样要升版：`graph diff` 给 `model` kind，迁移逐条写理由。`graphs/_reference/v3.*` 就是现成样例 —— 两个节点各用一条连接名，三条迁移与 diff 一一对上。
+- 改模型（`node.model` / `graph.defaultModel`）同样要升版：`graph diff` 给 `model` kind，迁移逐条写理由。`graphs/_reference/v3.*` 就是现成样例 —— 两个节点各用一条连接名、默认模型也换成真名，四条迁移与 diff 一一对上。
 
 ## 录 fixture
 
