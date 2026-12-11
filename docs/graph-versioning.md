@@ -6,7 +6,7 @@
 
 要升：
 
-- 改契约（`objective` / `format` / `boundaries` / `tools`）、输入边、产物声明（路径、`maxBytes`、`required`）、`gate`、`retry`、`budget`、`concurrency`、`trigger`、`onFailure`、图入参、节点增删。
+- 改契约（`objective` / `format` / `boundaries` / `tools`）、输入边、产物声明（路径、`maxBytes`、`required`）、`gate`、`retry`、`budget`、`model`、`concurrency`、`trigger`、`onFailure`、图入参、节点增删。
 - 换了节点依赖关系（`needs` / `parent`）——旧版在跑的人不该被你的改动带偏。
 
 不用升：

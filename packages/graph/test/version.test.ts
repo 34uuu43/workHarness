@@ -94,6 +94,84 @@ describe('extends 合并', () => {
     expect(graph.nodes[0]?.contract.format).toBe('markdown')
   })
 
+  it('删父版继承来的字段用 { removed: true }，节点回落图级默认', async () => {
+    await put(
+      'drop',
+      1,
+      GRAPH('drop', 1).replace(
+        'executor: opencode-acp',
+        'executor: opencode-acp\n    model: fast/cheap',
+      ),
+    )
+    const text = `extends: drop@1#${await pin('drop', 1)}\n${GRAPH('drop', 2).replace(
+      'executor: opencode-acp',
+      'executor: opencode-acp\n    model: { removed: true }',
+    )}`
+    const file = await put('drop', 2, text)
+
+    const result = lint(text, file, { graphsRoot: root })
+    expect(result.findings.filter((f) => f.level === 'error').map((f) => f.code)).toEqual([])
+    const graph = compile(text, file, { graphsRoot: root })
+    expect(graph.nodes[0]?.model).toBeUndefined()
+    expect(graph.defaultModel).toBe('deep/m')
+  })
+
+  it('删掉图级默认后没别的绑定就报 model-missing', async () => {
+    await put('dropdefault', 1, GRAPH('dropdefault', 1))
+    const text = `extends: dropdefault@1#${await pin('dropdefault', 1)}\n${GRAPH(
+      'dropdefault',
+      2,
+    ).replace('defaultModel: deep/m', 'defaultModel: { removed: true }')}`
+    const file = await put('dropdefault', 2, text)
+
+    const findings = lint(text, file, { graphsRoot: root }).findings
+    expect(findings.map((f) => f.code)).toContain('model-missing')
+  })
+
+  it('删父版没有的字段报 removed-unknown，编译结果里不留占位', async () => {
+    await put('dropmissing', 1, GRAPH('dropmissing', 1))
+    const text = `extends: dropmissing@1#${await pin('dropmissing', 1)}\n${GRAPH(
+      'dropmissing',
+      2,
+    ).replace(
+      'title: 标题 dropmissing v2',
+      'title: 标题 dropmissing v2\ndescription: { removed: true }',
+    )}`
+    const file = await put('dropmissing', 2, text)
+
+    expect(codes(text, file)).toContain('removed-unknown')
+    const resolved = resolveExtends(
+      loadGraph(text, file).raw as Record<string, unknown>,
+      file,
+      root,
+      () => {},
+    )
+    expect(resolved.raw['description']).toBeUndefined()
+    expect(typeof resolved.raw['defaultModel']).toBe('string')
+  })
+
+  it('占位里多写键报 removed-extra', async () => {
+    await put('dropbad', 1, GRAPH('dropbad', 1))
+    const text = `extends: dropbad@1#${await pin('dropbad', 1)}\n${GRAPH('dropbad', 2).replace(
+      'defaultModel: deep/m',
+      'defaultModel: { removed: true, why: x }',
+    )}`
+    const file = await put('dropbad', 2, text)
+
+    expect(codes(text, file)).toContain('removed-extra')
+  })
+
+  it('数组元素里写 removed 报 removed-in-array', async () => {
+    await put('arr', 1, GRAPH('arr', 1))
+    const text = `extends: arr@1#${await pin('arr', 1)}\n${GRAPH('arr', 2).replace(
+      'boundaries: [别编]',
+      'boundaries: [{ removed: true }]',
+    )}`
+    const file = await put('arr', 2, text)
+
+    expect(codes(text, file)).toContain('removed-in-array')
+  })
+
   it('pin 对不上报 extends-pin-drift', async () => {
     await put('drift', 1, GRAPH('drift', 1))
     const text = `extends: drift@1#000000000000\n${GRAPH('drift', 2)}`

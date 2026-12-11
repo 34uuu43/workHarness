@@ -33,6 +33,12 @@ interface Sourced {
 const GONE = Symbol('removed')
 type Maybe = Sourced | typeof GONE | undefined
 
+/** 字段占位 `{ removed: true }`；只认这一个键，带别的键就是形状错（version/removed 会报）。 */
+const removedMarker = (value: unknown): boolean => {
+  const record = asRecord(value)
+  return record !== undefined && record['removed'] === true && Object.keys(record).length === 1
+}
+
 const sourced = (value: unknown, origin: Origin): Sourced => ({ value, origin })
 const isSourced = (value: unknown): value is Sourced =>
   typeof value === 'object' &&
@@ -45,10 +51,23 @@ const deeper = (origin: Origin, key: string | number): Origin => ({
   path: [...origin.path, key],
 })
 
-function mergeValue(parent: Maybe, child: Maybe): Maybe {
+function mergeValue(
+  parent: Maybe,
+  child: Maybe,
+  report: ExtendsReporter,
+  path: readonly (string | number)[],
+): Maybe {
   if (child === GONE) return parent
   if (parent === GONE) return child
   if (child === undefined) return parent
+
+  if (removedMarker(child.value)) {
+    if (parent === undefined) {
+      report('removed-unknown', path, `${pathText(path)} 在父版里不存在，没有可删的`)
+    }
+    return GONE
+  }
+
   if (parent === undefined) return child
 
   const before = asRecord(parent.value)
@@ -59,7 +78,10 @@ function mergeValue(parent: Maybe, child: Maybe): Maybe {
   for (const [key, value] of Object.entries(before))
     out[key] = sourced(value, deeper(parent.origin, key))
   for (const [key, value] of Object.entries(after)) {
-    out[key] = mergeValue(out[key], sourced(value, deeper(child.origin, key)))
+    out[key] = mergeValue(out[key], sourced(value, deeper(child.origin, key)), report, [
+      ...path,
+      key,
+    ])
   }
 
   const value: Record<string, unknown> = {}
@@ -121,7 +143,7 @@ function mergeNodes(
       out.push(item)
       return
     }
-    out[index] = mergeValue(out[index], item)
+    out[index] = mergeValue(out[index], item, report, ['nodes', childIndex])
   })
 
   const result: Sourced[] = []
@@ -154,7 +176,7 @@ function mergeGraph(parent: Sourced, child: Sourced, report: ExtendsReporter): S
       merged[key] = sourced(mergeNodes(parents, children, report), deeper(child.origin, key))
       continue
     }
-    merged[key] = mergeValue(merged[key], sourced(value, deeper(child.origin, key)))
+    merged[key] = mergeValue(merged[key], sourced(value, deeper(child.origin, key)), report, [key])
   }
 
   const value: Record<string, unknown> = {}

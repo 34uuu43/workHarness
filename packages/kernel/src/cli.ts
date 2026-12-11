@@ -51,7 +51,7 @@ import {
   type BoardEvent,
 } from '@wh/runs'
 import { boot } from './app.ts'
-import { connectionTable, ConnectionsError, resolveModels } from './connections.ts'
+import { connectionTable, resolveModels } from './connections.ts'
 import { doctor } from './doctor.ts'
 import { checkFixtures, recordFixtures } from './fixtures.ts'
 import { regression } from './regression.ts'
@@ -410,7 +410,7 @@ program
   .command('regression <ref>')
   .description('按 fixture 重放某版图（每个 fixture 一个节点、一个新 run），按产物契约判定')
   .option('--data <dir>', '数据根目录')
-  .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
+  .option('--model <provider/model>', '压过图里的模型绑定，临时全图改；缺省读 WH_MODEL')
   .option('--connections <file>', '连接表（名字 → baseURL/models）；缺省读 WH_CONNECTIONS')
   .option('--provider <file>', '单条目糖：一个 provider JSON 当一条连接，名字取文件里的 name')
   .option('--jobs <n>', '回归自己的池宽，默认 2', (value: string) => Number(value))
@@ -437,21 +437,18 @@ program
           connections: opts.connections ?? process.env['WH_CONNECTIONS'],
           provider: opts.provider,
         })
-        if (model === undefined || model === '') {
-          throw new ConnectionsError('回归要真模型：给 --model provider/model，或设 WH_MODEL')
-        }
 
         const report = await regression({
           dataRoot,
           graphsRoot: root,
           ref,
-          override: model,
+          ...(model === undefined || model === '' ? {} : { override: model }),
           table,
           ...(opts.jobs === undefined ? {} : { jobs: opts.jobs }),
           ...(opts.requireAll === true ? { requireAll: true } : {}),
           executor: () =>
             new AcpExecutor({
-              model,
+              model: model === undefined || model === '' ? 'unused/unused' : model,
               root: process.cwd(),
               ...(table.size === 0 ? {} : { providers: table }),
             }),
@@ -628,7 +625,7 @@ async function runGraph(file: string | null, opts: RunOptions, resume?: RunConte
     connections: opts.connections ?? process.env['WH_CONNECTIONS'],
     provider: opts.provider,
   })
-  // 全静态 join/tool 的图不开会话，模型可以缺省；有 agent 就得先解析出来。
+  // 全静态 join/tool 的图不开会话，模型可以缺省；有 agent 就先按绑定解析出来。
   const models = hasAgent ? resolveModels(graph, table, model) : new Map<NodeId, string>()
   const fallback = models.values().next().value ?? 'unused/unused'
 
@@ -699,7 +696,7 @@ program
   .command('run <graph>')
   .description('跑一张图（文件路径、graphs/<id> 或 <id>@<N>；不给版本取最高版）')
   .option('--data <dir>', '数据根目录')
-  .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
+  .option('--model <provider/model>', '压过图里的模型绑定，临时全图改；缺省读 WH_MODEL')
   .option('--connections <file>', '连接表（名字 → baseURL/models）；缺省读 WH_CONNECTIONS')
   .option('--provider <file>', '单条目糖：一个 provider JSON 当一条连接，名字取文件里的 name')
   .option(
@@ -716,7 +713,7 @@ program
   .command('resume <runId>')
   .description('按旧 run 的 spawn 日志重放一张图（入参需重新给）')
   .option('--data <dir>', '数据根目录')
-  .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
+  .option('--model <provider/model>', '压过图里的模型绑定，临时全图改；缺省读 WH_MODEL')
   .option('--connections <file>', '连接表（名字 → baseURL/models）；缺省读 WH_CONNECTIONS')
   .option('--provider <file>', '单条目糖：一个 provider JSON 当一条连接，名字取文件里的 name')
   .option(
@@ -818,6 +815,8 @@ function template(id: string): string {
 version: 1
 schemaVersion: 1
 title: 待补标题
+# 默认模型：<连接名>/<模型>，连接表在 --connections 或 WH_CONNECTIONS 里
+defaultModel: deep/some-model
 trigger:
   kind: manual
 concurrency:

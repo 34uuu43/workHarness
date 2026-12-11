@@ -11,6 +11,7 @@ const GRAPH = (version: number, objective = '写'): string => `
 id: demo
 version: ${version}
 schemaVersion: 1
+defaultModel: deep/m
 title: 演示
 trigger:
   kind: manual

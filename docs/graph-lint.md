@@ -27,9 +27,10 @@
 | `pack`      | `alias`+`alias-collision` / `size`+`too-many-files` / `size`+`too-many-bytes`                                                                                          | error | 落点重名（含按源名推导出来的重名）、包超 24 文件或 256 KB                               |
 | `pack`      | `alias-derived`                                                                                                                                                        | warn  | 多条输入没写 `as`，静态期无法查冲突                                                     |
 | `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                | warn  | 正文提到没递进来，或递进来正文没提                                                      |
+| `model`     | `shape`+`bad-model` / `missing`+`model-missing` / `not-agent`+`model-not-agent`                                                                                        | error | `provider/model` 形状坏、agent 节点没绑定模型、host 节点写了 `model`                    |
 | `version`   | `extends`+`bad-extends` / `extends-version` / `extends-missing` / `extends-id-mismatch` / `extends-pin-drift` / `extends-cycle` / `extends-too-long`                   | error | 父版引用写错、版本不接父版 +1、父版不在或被改、成环、超 8 层                            |
 | `version`   | `extends`+`extends-unresolved`                                                                                                                                         | warn  | 没给 graphs 根，`extends` 按未合并处理                                                  |
-| `version`   | `removed`+`removed-without-extends` / `removed-unknown` / `removed-extra`                                                                                              | error | 没继承就写删除、删父版没有的节点、删除时还带别的键                                      |
+| `version`   | `removed`+`removed-without-extends` / `removed-unknown` / `removed-extra`                                                                                              | error | 没继承就写删除、删父版没有的节点或字段、删除时还带别的键                                |
 | `version`   | `removed`+`removed-not-true`                                                                                                                                           | warn  | `removed` 写的不是 `true`，不会真的删                                                   |
 | `version`   | `layout`+`dir-id-mismatch`                                                                                                                                             | error | 图 `id` 与 `graphs/<id>/` 目录名不一致（允许 `_` 前缀）                                 |
 | `migration` | `file`+`migration-missing` / `migration-bad` / `migration-from-to` / `migration-empty`                                                                                 | error | 第二版起缺迁移文件、文件写坏、`from`/`to` 不接上下版、有改动却空着                      |
@@ -60,13 +61,13 @@ harness graph schema                  # 打印字段表（markdown）；--json �
 
 引用可以写 `<id>`、`<id>@<N>` 或文件路径。种子目录 `graphs/_<id>/` 用裸 `<id>` 也能寻址（目录名带一个 `_` 只表示"随包种子"）。`extends` 必须写成 `<id>@<N>#<sha12>`，`sha12` 是父版编译后规范化 JSON 的 sha256 前 12 位；父版一改，子版的 `extends-pin-drift` 立刻红。`graph next` 会把 pin 算好，改完父版用 `--repin` 重算，或干脆再升一版。
 
-`extends` 按 key 深合并，数组整体替换；`nodes` 按 `id` 合并，子版只写要改的节点。要删父版节点就写一条 `- id: x` 加 `removed: true`，这时只认 `id`。合并后的图会把全部规则重跑一遍，所以 `needs`、深度、规模都按合成结果算。
+`extends` 按 key 深合并，数组整体替换；`nodes` 按 `id` 合并，子版只写要改的节点。要删父版节点就写一条 `- id: x` 加 `removed: true`，这时只认 `id`；要删父版字段就在该字段写 `{ removed: true }`，同样只认这一个键。两者都只能出现在带 `extends` 的版本里，删不到东西报 `removed-unknown`，编译产物里不留占位。合并后的图会把全部规则重跑一遍，所以 `needs`、深度、规模都按合成结果算。
 
 finding 指回真正的来源文件：父版字段的问题落在父版那一行，子版自己的落在子版。`graph show` 把同样的来源表打给人看，别对着一处行号猜是谁写的。
 
 ### diff
 
-`graph diff <a> <b>` 固定三层：图级（`trigger`、`concurrency`、`budget`、`onFailure`、`inputs`、`title`、`description`）、节点增删（`node-add` / `node-remove`）、节点内（契约归 `prompt`、输入边归 `input`/`edge`、产物归 `output`，其余按字段归类）。空差异退出码 0，有差异 1。
+`graph diff <a> <b>` 固定三层：图级（`trigger`、`concurrency`、`budget`、`onFailure`、`inputs`、`title`、`description`、`defaultModel`）、节点增删（`node-add` / `node-remove`）、节点内（契约归 `prompt`、输入边归 `input`/`edge`、产物归 `output`、模型归 `model`，其余按字段归类）。空差异退出码 0，有差异 1。
 
 节点删除的路径是 `nodes[<下标>]`，节点新增是 `nodes[<下标>].id` —— 同一位置又删又加（改名）时两条路径不会撞，迁移文件能把两笔都记下。
 
@@ -118,7 +119,7 @@ harness regression alpha@2 --require-all --jobs 1 --json     # 缺 fixture 也�
 
 每个 fixture 一个新 run、一个节点：`SchedulerOptions.frozen` 把录下的包直接塞进 `materialize`，节点间依赖摘掉（包已经带了输入），人工闸门自动放行。判的是**新契约能不能满足**：声明的产物在不在、有没有多写、缺 `summary.md`、超 `maxBytes`、token 超预算；只有 fixture 写了 `must_contain` 才查关键词。逐节点给 `pass` / `drift` / `fail` 与原因，任一非 `pass` 退出码 1。
 
-`model` 缺省读 `WH_MODEL`；连接用 `--connections` 或 `WH_CONNECTIONS`（`--provider` 是单条目糖），与 `harness run` 同一套解析。回归要真模型，不像 `check` 那样离线。
+`model` 缺省按节点绑定（`node.model` → `graph.defaultModel`），`--model` / `WH_MODEL` 可压过全图；连接用 `--connections` 或 `WH_CONNECTIONS`（`--provider` 是单条目糖），与 `harness run` 同一套解析。回归要真模型，不像 `check` 那样离线。
 
 缺 fixture（`fixture-missing`）、指着已删节点（`fixture-orphan`）、字节坏掉跳过（`fixture-bad`）都只进 `notes` 告警，不拦；`--require-all` 把缺 fixture 抬成失败。`--jobs` 默认 2，只影响回归自己的池。
 

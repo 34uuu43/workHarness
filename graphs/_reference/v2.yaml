@@ -1,6 +1,7 @@
 id: reference
 version: 2
 schemaVersion: 1
+defaultModel: deep/m
 title: 主题调研最小样例
 description: 两份独立取材，合成一条结论，再发布
 trigger:

@@ -70,6 +70,7 @@ pnpm harness graph lint                      # 静态检查（error 阻塞）
 # --connections：连接表（名字 → baseURL/models），地址与 key 只放这里
 # --input：图入参，可重复，落 CAS
 # --yes：人工闸门自动放行（TTY 里不写就会问人）
+# --model 临时压过图里的节点绑定；图里用 node.model / defaultModel 定常态
 # graphs/_reference/v1.yaml 是静态四节点样例；graphs/spawn/v1.yaml 是父节点运行期开子节点的样例
 pnpm harness run graphs/_reference/v1.yaml \
   --model deep/some-model \
@@ -113,7 +114,7 @@ pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志
 - **地址不进仓库**：本地放 `connections.json`（已 ignore）或仓库外。CI 侧会切到整张表存 `WH_CONNECTIONS_JSON`；切换前 secret 仍是单条目 `WH_PROVIDER_JSON`，别按整表去配，见 [docs/ci/README.md](docs/ci/README.md)。
 - CI 能不能连到模型，先用 `gh workflow run probe-net.yml` 现验，它会走当前 secret 真发一次 completion。
 
-节点级绑定（`node.model` / `graph.defaultModel`）随后落地；在那之前 `--model` 仍是全图一个值。
+节点级绑定（`node.model` / `graph.defaultModel`）：agent 节点写 `model: deep/some-model`，或图头写 `defaultModel` 给全图兜底，节点写了就盖过图头。优先级 `--model`（或 `WH_MODEL`） > `node.model` > `graph.defaultModel`。agent 节点两处都没有 lint 就红；join / tool 写了 `model` 也红。动态子节点不写模型，继承 spawn 它的父节点。
 
 节点跑不动时先看 `harness trace`：`acp.log` 里有每一步工具调用。设 `WH_DEBUG=1` 会额外打印权限闸门拒掉的路径（默认沉默，拒绝很常见）。
 

@@ -7,7 +7,6 @@ import {
   type ProviderBlock,
   type ProviderTable,
 } from '@wh/contracts'
-import { checkModel } from '@wh/executor-acp'
 
 /** 连接表的问题都从这里出：文件坏、字段不认、名字撞、节点指了不存在的连接。 */
 export class ConnectionsError extends Error {
@@ -137,34 +136,41 @@ export async function connectionTable(sources: ConnectionSources): Promise<Provi
 }
 
 /**
- * 每个 agent 节点的最终模型。解析不出来的一次列全，别让人挤牙膏式地改。
- *
- * `override` 是 `--model` / `WH_MODEL`：给了就压过图上的绑定（第 23 步接上图字段）。
+ * 每个 agent 节点的最终模型：`override`（`--model`/`WH_MODEL`） > `node.model` >
+ * `graph.defaultModel`。解析不出来的一次列全，别让人挤牙膏式地改。
  */
 export function resolveModels(
   graph: GraphDef,
   table: ProviderTable,
   override: string | undefined,
 ): ReadonlyMap<NodeId, string> {
-  const target = override === undefined || override === '' ? undefined : override
-  if (target !== undefined) checkModel(target)
-  const ref = target === undefined ? null : parseModel(target)
-  const block = ref === null ? undefined : table.get(ref.connection)
+  const top = override === undefined || override === '' ? undefined : override
   const models = new Map<NodeId, string>()
   const problems: string[] = []
 
   for (const node of graph.nodes) {
     if (node.kind !== 'agent') continue
-    if (target === undefined || ref === null) {
-      problems.push(`${node.id}：没绑定模型，给 --model 或设 WH_MODEL`)
+    const target = top ?? node.model ?? graph.defaultModel
+    if (target === undefined || target === '') {
+      problems.push(
+        `model/missing：${node.id} 没绑定模型，写 node.model、graph.defaultModel 或给 --model`,
+      )
       continue
     }
+    const ref = parseModel(target)
+    if (ref === null) {
+      problems.push(`model/shape：${node.id} 的模型必须是 provider/model：${target}`)
+      continue
+    }
+    const block = table.get(ref.connection)
     if (block === undefined) {
-      problems.push(`${node.id}：连接表里没有 ${ref.connection}`)
+      problems.push(`model/connection：${node.id} 的连接表里没有 ${ref.connection}`)
       continue
     }
     if (!block.models.includes(ref.model)) {
-      problems.push(`${node.id}：连接 ${ref.connection} 没提供模型 ${ref.model}`)
+      problems.push(
+        `model/not-offered：${node.id} 的连接 ${ref.connection} 没提供模型 ${ref.model}`,
+      )
       continue
     }
     models.set(node.id, target)

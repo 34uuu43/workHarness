@@ -137,6 +137,7 @@ describe('文本层只告警', () => {
   const base = (contract: string, inputs: string): string => `id: warn
 version: 1
 schemaVersion: 1
+defaultModel: deep/m
 title: 文本层
 trigger: { kind: manual }
 concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }

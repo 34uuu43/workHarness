@@ -12,6 +12,7 @@
 | `schemaVersion` | positive-int | 是 |  | structure/required | DSL 版本，当前只能是 1；升版必须配迁移器 |
 | `title` | text | 是 |  | structure/required | 一句话标题 |
 | `description` | text | 否 |  | schema/type | 补充说明，纯给人看 |
+| `defaultModel` | model | 否 |  | model/shape | 全图默认模型 `<连接名>/<模型>`；agent 节点可用 model 覆写 |
 | `trigger` | object | 是 |  | structure/required | 怎么启动：manual / cron / at / watch / webhook |
 | `trigger.kind` | string | 是 | manual / cron / at / watch / webhook | structure/trigger | 触发方式 |
 | `trigger.cron` | string | 是 |  | structure/trigger | cron 表达式（kind: cron 时必填） |
@@ -74,6 +75,7 @@
 | `nodes[].retry.max` | non-negative-int | 是 |  | contract/retry | 重试次数，0 表示不重试 |
 | `nodes[].retry.backoff` | string | 是 | fixed / exp | contract/retry | 退避方式 |
 | `nodes[].executor` | string | 是 |  | edge/node | 执行器名（agent 节点必填） |
+| `nodes[].model` | model | 否 |  | model/shape | 这一跑用哪条连接与模型 `<连接名>/<模型>`（只许 agent 节点） |
 | `nodes[].requires` | array | 否 |  | 透传（能力表在 platform 里，lint 只当字符串透传） | 需要的平台能力 |
 | `nodes[].requires[]` | capability | 否 |  | 透传（能力名只有运行期比对，静态不判合法值） | 能力名 |
 | `nodes[].tool` | string | 是 |  | edge/node | 工具名（tool 节点必填） |

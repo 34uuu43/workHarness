@@ -3,6 +3,7 @@
 id: spawn
 version: 1
 schemaVersion: 1
+defaultModel: deep/m
 title: 父节点开子节点
 trigger: { kind: manual }
 concurrency: { maxConcurrentSessions: 2, sharedLevel: serial }

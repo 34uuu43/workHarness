@@ -17,6 +17,7 @@ export type FieldKind =
   | 'slug'
   | 'text'
   | 'string'
+  | 'model'
   | 'positive-int'
   | 'non-negative-int'
   | 'boolean'
@@ -46,6 +47,9 @@ export type Owner =
   | 'pack/alias'
   | 'pack/size'
   | 'text/mention'
+  | 'model/shape'
+  | 'model/missing'
+  | 'model/not-agent'
   | 'version/extends'
   | 'version/removed'
 
@@ -166,6 +170,12 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
     kind: 'text',
     owner: 'schema/type',
     doc: '补充说明，纯给人看',
+  }),
+  f({
+    name: 'defaultModel',
+    kind: 'model',
+    owner: 'model/shape',
+    doc: '全图默认模型 `<连接名>/<模型>`；agent 节点可用 model 覆写',
   }),
   obj(
     'trigger',
@@ -513,6 +523,12 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
           when: { field: 'kind', equals: 'agent' },
           owner: 'edge/node',
           doc: '执行器名（agent 节点必填）',
+        }),
+        f({
+          name: 'model',
+          kind: 'model',
+          owner: 'model/shape',
+          doc: '这一跑用哪条连接与模型 `<连接名>/<模型>`（只许 agent 节点）',
         }),
         arr(
           'requires',
