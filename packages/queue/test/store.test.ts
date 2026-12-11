@@ -44,7 +44,10 @@ describe('条目 id', () => {
 describe('入队', () => {
   it('落到 pending，entry.json 与 enqueued 事件都在', async () => {
     const { id, state, duplicate } = await queue.enqueue(
-      input({ slot: 'cron#slot', inputs: { a: 'x' } }),
+      input({
+        slot: 'cron#slot',
+        inputs: { a: { sha256: 'a'.repeat(64), bytes: 1, from: 'text' } },
+      }),
     )
     expect(state).toBe('pending')
     expect(duplicate).toBe(false)
@@ -58,7 +61,7 @@ describe('入队', () => {
       graph: { id: 'demo', version: 3 },
       source: 'manual',
       slot: 'cron#slot',
-      inputs: { a: 'x' },
+      inputs: { a: { sha256: 'a'.repeat(64), bytes: 1, from: 'text' } },
       dedupeKey: 'manual#1',
     })
     expect((await queue.events(id)).map((event) => event.kind)).toEqual(['enqueued'])
@@ -88,6 +91,31 @@ describe('入队', () => {
     ).rejects.toMatchObject({
       code: 'queue-bad-input',
     })
+  })
+
+  it('入参快照形状不对就拒', async () => {
+    const bad = async (ref: unknown): Promise<unknown> =>
+      queue.enqueue(input({ inputs: { a: ref as never } }))
+    await expect(bad({ sha256: 'xy', bytes: 1, from: 'text' })).rejects.toMatchObject({
+      code: 'queue-bad-input',
+    })
+    await expect(bad({ sha256: 'a'.repeat(64), bytes: -1, from: 'text' })).rejects.toMatchObject({
+      code: 'queue-bad-input',
+    })
+    await expect(bad({ sha256: 'a'.repeat(64), bytes: 1, from: 'nowhere' })).rejects.toMatchObject({
+      code: 'queue-bad-input',
+    })
+  })
+
+  it('skippedSlots 只收非负整数', async () => {
+    const entry = await queue.enqueue(input({ skippedSlots: 3 }))
+    expect((await queue.get(entry.id)).entry.skippedSlots).toBe(3)
+    expect((await queue.get(entry.id)).entry.slot).toBeUndefined()
+    for (const value of [-1, 1.5]) {
+      await expect(queue.enqueue(input({ skippedSlots: value }))).rejects.toMatchObject({
+        code: 'queue-bad-input',
+      })
+    }
   })
 })
 

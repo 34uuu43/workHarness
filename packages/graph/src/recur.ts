@@ -97,3 +97,177 @@ export function validPath(text: string): boolean {
   if (text.length > 120 || text.includes('//')) return false
   return !text.split('/').some((part) => part === '..')
 }
+
+/** 展开后的 cron 字段：运行期只查集合，不再解析文本。 */
+export interface CronFields {
+  readonly minutes: ReadonlySet<number>
+  readonly hours: ReadonlySet<number>
+  readonly days: ReadonlySet<number>
+  readonly months: ReadonlySet<number>
+  readonly dows: ReadonlySet<number>
+  /** 原始段是 `*` 以外的东西时算"受限"，日与周同时受限按经典 cron 取并集。 */
+  readonly domRestricted: boolean
+  readonly dowRestricted: boolean
+}
+
+function expand(text: string, [min, max]: readonly [number, number]): Set<number> | undefined {
+  const out = new Set<number>()
+  for (const part of text.split(',')) {
+    const [body, stepText] = part.split('/') as [string, string | undefined]
+    const step = stepText === undefined ? 1 : Number(stepText)
+    let low: number
+    let high: number
+    if (body === '*') {
+      low = min
+      high = max
+    } else if (body.includes('-')) {
+      const [from, to] = body.split('-') as [string, string]
+      low = Number(from)
+      high = Number(to)
+    } else {
+      low = Number(body)
+      high = stepText === undefined ? low : max
+    }
+    if (step < 1) return undefined
+    for (let value = low; value <= high; value += step) out.add(value)
+  }
+  return out
+}
+
+/** 解析成集合；不合法返回 `undefined`。与 `parseCron` 同一套边界。 */
+export function cronFields(text: string): CronFields | undefined {
+  if (!parseCron(text)) return undefined
+  const parts = text.trim().split(/\s+/)
+  const sets = parts.map((part, index) => expand(part, FIELDS[index] as readonly [number, number]))
+  const [minutes, hours, days, months, dows] = sets as [
+    Set<number>,
+    Set<number>,
+    Set<number>,
+    Set<number>,
+    Set<number>,
+  ]
+  const normalized = new Set([...dows].map((value) => (value === 7 ? 0 : value)))
+  return {
+    minutes,
+    hours,
+    days,
+    months,
+    dows: normalized,
+    domRestricted: (parts[2] as string) !== '*',
+    dowRestricted: (parts[4] as string) !== '*',
+  }
+}
+
+/** 某一刻（按时区拆成字段）是否命中 cron。 */
+export function matchCron(
+  fields: CronFields,
+  minute: number,
+  hour: number,
+  day: number,
+  month: number,
+  dow: number,
+): boolean {
+  if (!fields.minutes.has(minute) || !fields.hours.has(hour) || !fields.months.has(month)) {
+    return false
+  }
+  const dom = fields.days.has(day)
+  const dowHit = fields.dows.has(dow)
+  if (fields.domRestricted && fields.dowRestricted) return dom || dowHit
+  return dom && dowHit
+}
+
+/** 时区里的墙钟字段；`hour` 用 0–23。 */
+export interface WallClock {
+  readonly year: number
+  readonly month: number
+  readonly day: number
+  readonly hour: number
+  readonly minute: number
+  readonly dow: number
+}
+
+export function wallClock(at: number, zone: string): WallClock {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(new Date(at))
+  const pick = (kind: Intl.DateTimeFormatPartTypes): number =>
+    Number(parts.find((part) => part.type === kind)?.value ?? '0')
+  const year = pick('year')
+  const month = pick('month')
+  const day = pick('day')
+  return {
+    year,
+    month,
+    day,
+    hour: pick('hour'),
+    minute: pick('minute'),
+    dow: new Date(Date.UTC(year, month - 1, day)).getUTCDay(),
+  }
+}
+
+/** 槽文本：时区里的墙钟分钟，作为去重键的一部分。 */
+export const slotText = (clock: WallClock): string =>
+  `${clock.year}-${String(clock.month).padStart(2, '0')}-${String(clock.day).padStart(2, '0')}T${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`
+
+/**
+ * 从 `start` 往前找最近一个命中槽（含当分钟），最多回看 `lookbackMs`。
+ * 返回命中的毫秒时间戳与槽文本；找不到返回 `undefined`。
+ */
+export function latestCronSlot(
+  fields: CronFields,
+  zone: string,
+  start: number,
+  lookbackMs: number,
+): { readonly at: number; readonly slot: string } | undefined {
+  const floor = start - (start % 60_000)
+  for (let cursor = floor; start - cursor <= lookbackMs; cursor -= 60_000) {
+    const clock = wallClock(cursor, zone)
+    if (matchCron(fields, clock.minute, clock.hour, clock.day, clock.month, clock.dow)) {
+      return { at: cursor, slot: slotText(clock) }
+    }
+  }
+  return undefined
+}
+
+const GLOB_CACHE = new Map<string, RegExp>()
+
+/** `**` 跨目录、`*` 不跨、`?` 单个；大小写不敏感（Windows 语义）。 */
+export function matchGlob(pattern: string, relPath: string): boolean {
+  let regex = GLOB_CACHE.get(pattern)
+  if (regex === undefined) {
+    let source = ''
+    for (let index = 0; index < pattern.length; index += 1) {
+      const char = pattern[index] as string
+      if (char === '*') {
+        if (pattern[index + 1] === '*') {
+          index += 1
+          if (pattern[index + 1] === '/') {
+            source += '(?:.*\\/)?'
+            index += 1
+          } else {
+            source += '.*'
+          }
+        } else {
+          source += '[^/]*'
+        }
+      } else if (char === '?') {
+        source += '[^/]'
+      } else if ('\\^$.|+()[]{}'.includes(char)) {
+        source += `\\${char}`
+      } else if (char === '/') {
+        source += '\\/'
+      } else {
+        source += char
+      }
+    }
+    regex = new RegExp(`^${source}$`, 'i')
+    GLOB_CACHE.set(pattern, regex)
+  }
+  return regex.test(relPath.replace(/\\/g, '/'))
+}

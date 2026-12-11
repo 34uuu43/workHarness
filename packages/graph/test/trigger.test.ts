@@ -16,7 +16,7 @@ const cron = (expr: string): string[] =>
   )
 
 describe('触发器形状', () => {
-  it('四种触发都收', () => {
+  it('六种触发都收', () => {
     expect(codes(withTrigger('  kind: manual\n'))).toEqual([])
     expect(
       codes(withTrigger('  kind: cron\n  cron: "*/5 * * * *"\n  tz: Asia/Shanghai\n')),
@@ -24,6 +24,19 @@ describe('触发器形状', () => {
     expect(codes(withTrigger('  kind: at\n  at: "2099-01-01T09:00:00+08:00"\n'))).toEqual([])
     expect(codes(withTrigger('  kind: watch\n  glob: "in/**/*.md"\n'))).toEqual([])
     expect(codes(withTrigger('  kind: webhook\n  path: "/hook/topic"\n'))).toEqual([])
+    expect(
+      codes(withTrigger('  kind: event\n  event: run-finished\n  on: failure\n  graph: demo@1\n')),
+    ).toEqual([])
+  })
+
+  it('event 只认 run-finished、on 与带版本的 graph', () => {
+    expect(codes(withTrigger('  kind: event\n  event: run-started\n'))).toContain('event-bad')
+    expect(codes(withTrigger('  kind: event\n  event: run-finished\n  on: sometimes\n'))).toContain(
+      'event-on-bad',
+    )
+    expect(codes(withTrigger('  kind: event\n  event: run-finished\n  graph: demo\n'))).toContain(
+      'event-graph-bad',
+    )
   })
 
   it.each(['*/5 * * * *', '0 9 * * 1-5', '0 0 1 1 *', '5/10 * * * *', '0 9 * * 0,6', '0 9 * * 7'])(

@@ -6,8 +6,9 @@ import { newRunId, type RunId } from '@wh/contracts'
 import { graphPath } from '@wh/graph'
 import { resolveHome } from '@wh/platform'
 import { daemonLock, Queue, tmpRoot, type QueueEntry } from '@wh/queue'
-import { readBoard } from '@wh/runs'
+import { Cas, casRoot, readBoard } from '@wh/runs'
 import { dataRootOf, runGraph } from './execute.ts'
+import { startTriggers, type Triggers } from './triggers.ts'
 
 interface Lock {
   readonly pid: number
@@ -22,6 +23,8 @@ export interface DaemonOptions {
   readonly model?: string
   readonly connections?: string
   readonly provider?: string
+  readonly host?: string
+  readonly port?: number
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -111,129 +114,153 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
   const dataRoot = dataRootOf(opts.data)
   const queue = new Queue(dataRoot)
   await queue.init()
+  const cas = new Cas(casRoot(dataRoot))
+
+  const jobs = opts.jobs ?? 1
+  if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`--jobs 必须是 ≥1 的整数：${opts.jobs}`)
+  if (
+    opts.port !== undefined &&
+    (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65_535)
+  ) {
+    throw new Error(`--port 必须是 0–65535 的整数：${opts.port}`)
+  }
 
   const lock = daemonLock(dataRoot)
   await takeLock(lock)
 
-  const jobs = opts.jobs ?? 1
-  if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`--jobs 必须是 ≥1 的整数：${opts.jobs}`)
-
-  const pass = {
-    data: dataRoot,
-    ...(opts.model === undefined || opts.model === '' ? {} : { model: opts.model }),
-    ...(opts.connections === undefined ? {} : { connections: opts.connections }),
-    ...(opts.provider === undefined ? {} : { provider: opts.provider }),
-  }
-
-  let stopping = false
+  let triggers: Triggers | undefined
   let failed = false
-  const active = new Map<string, Promise<void>>()
-  const busy = new Set<string>()
-
-  const stop = (): void => {
-    if (stopping) return
-    stopping = true
-    console.log('收到停止信号：不再认领，等在跑的收尾（最多 30 秒）')
-  }
-  process.on('SIGINT', stop)
-  process.on('SIGTERM', stop)
-
-  // 半截 run 不悄悄续；留给 `queue retry` 或人决定。
-  for (const state of ['claimed', 'running'] as const) {
-    for (const entry of (await queue.list(state)).entries) {
-      await queue.interrupt(entry.id, `daemon 启动接管（原 ${state}）`)
-      console.log(`接管 ${entry.id}（${state}）→ interrupted`)
-    }
-  }
-  console.log(`daemon 启动  pid=${process.pid}  jobs=${jobs}  data=${dataRoot}`)
-
-  const runOne = async (entry: QueueEntry): Promise<void> => {
-    try {
-      await queue.claim(entry.id)
-    } catch (error) {
-      console.error(`认领 ${entry.id} 失败：${(error as Error).message}`)
-      return
+  try {
+    const pass = {
+      data: dataRoot,
+      ...(opts.model === undefined || opts.model === '' ? {} : { model: opts.model }),
+      ...(opts.connections === undefined ? {} : { connections: opts.connections }),
+      ...(opts.provider === undefined ? {} : { provider: opts.provider }),
     }
 
-    let finished = false
-    try {
-      const file = graphPath(resolveHome().graphs, entry.graph.id, entry.graph.version)
-      if (!existsSync(file)) {
-        await queue.interrupt(entry.id, '图文件不在')
-        finished = true
-        failed = true
-        console.error(`${entry.id} 图文件不在：${file}`)
+    let stopping = false
+    const active = new Map<string, Promise<void>>()
+    const busy = new Set<string>()
+
+    const stop = (): void => {
+      if (stopping) return
+      stopping = true
+      console.log('收到停止信号：不再认领，等在跑的收尾（最多 30 秒）')
+    }
+    process.on('SIGINT', stop)
+    process.on('SIGTERM', stop)
+
+    // 半截 run 不悄悄续；留给 `queue retry` 或人决定。
+    for (const state of ['claimed', 'running'] as const) {
+      for (const entry of (await queue.list(state)).entries) {
+        await queue.interrupt(entry.id, `daemon 启动接管（原 ${state}）`)
+        console.log(`接管 ${entry.id}（${state}）→ interrupted`)
+      }
+    }
+
+    triggers = await startTriggers({
+      dataRoot,
+      graphsRoot: resolveHome().graphs,
+      queue,
+      cas,
+      ...(opts.host === undefined ? {} : { host: opts.host }),
+      ...(opts.port === undefined ? {} : { port: opts.port }),
+    })
+    console.log(`daemon 启动  pid=${process.pid}  jobs=${jobs}  data=${dataRoot}`)
+
+    const runOne = async (entry: QueueEntry): Promise<void> => {
+      try {
+        await queue.claim(entry.id)
+      } catch (error) {
+        console.error(`认领 ${entry.id} 失败：${(error as Error).message}`)
         return
       }
 
-      const runId = newRunId()
-      await queue.start(entry.id, runId)
-      console.log(`跑 ${entry.id}  ${entry.graph.id}@${entry.graph.version}  run=${runId}`)
-
-      const dir = join(tmpRoot(dataRoot), entry.id, 'in')
-      const inputs: string[] = []
-      for (const [name, value] of Object.entries(entry.inputs)) {
-        await mkdir(dir, { recursive: true })
-        const target = join(dir, name)
-        await writeFile(target, value, 'utf8')
-        inputs.push(`${name}=${target}`)
-      }
-
-      const outcome = await runGraph(file, { ...pass, runId, input: inputs, yes: true })
-      if (!outcome.ok) failed = true
-      await queue.finish(
-        entry.id,
-        outcome.ok ? 'done' : 'dead',
-        outcome.ok ? undefined : await reasonOf(dataRoot, outcome.runId),
-      )
-      finished = true
-    } catch (error) {
-      const message = (error as Error).message
-      console.error(`${entry.id} 起跑失败：${message}`)
-      if (!finished) {
-        const state = await queue.stateOf(entry.id).catch(() => undefined)
-        const settleDown = async (): Promise<void> => {
-          if (state === 'running') await queue.finish(entry.id, 'dead', message)
-          else if (state === 'claimed') await queue.interrupt(entry.id, message)
+      let finished = false
+      try {
+        const file = graphPath(resolveHome().graphs, entry.graph.id, entry.graph.version)
+        if (!existsSync(file)) {
+          await queue.interrupt(entry.id, '图文件不在')
+          finished = true
+          failed = true
+          console.error(`${entry.id} 图文件不在：${file}`)
+          return
         }
-        await settleDown().catch((again: Error) => {
-          console.error(`${entry.id} 落死信也失败：${again.message}`)
-        })
+
+        const runId = newRunId()
+        await queue.start(entry.id, runId)
+        console.log(`跑 ${entry.id}  ${entry.graph.id}@${entry.graph.version}  run=${runId}`)
+
+        const dir = join(tmpRoot(dataRoot), entry.id, 'in')
+        const inputs: string[] = []
+        for (const [name, ref] of Object.entries(entry.inputs)) {
+          // CAS 读回会重算哈希；入队后文件被改也不影响这一跑。
+          const bytes = await cas.get({ sha256: ref.sha256, size: ref.bytes })
+          await mkdir(dir, { recursive: true })
+          const target = join(dir, name)
+          await writeFile(target, bytes)
+          inputs.push(`${name}=${target}`)
+        }
+
+        const outcome = await runGraph(file, { ...pass, runId, input: inputs, yes: true })
+        if (!outcome.ok) failed = true
+        await queue.finish(
+          entry.id,
+          outcome.ok ? 'done' : 'dead',
+          outcome.ok ? undefined : await reasonOf(dataRoot, outcome.runId),
+        )
+        finished = true
+        await triggers?.finished(entry.graph, outcome.ok, outcome.runId)
+      } catch (error) {
+        const message = (error as Error).message
+        console.error(`${entry.id} 起跑失败：${message}`)
+        if (!finished) {
+          const state = await queue.stateOf(entry.id).catch(() => undefined)
+          const settleDown = async (): Promise<void> => {
+            if (state === 'running') await queue.finish(entry.id, 'dead', message)
+            else if (state === 'claimed') await queue.interrupt(entry.id, message)
+          }
+          await settleDown().catch((again: Error) => {
+            console.error(`${entry.id} 落死信也失败：${again.message}`)
+          })
+        }
+        failed = true
+      } finally {
+        await rm(join(tmpRoot(dataRoot), entry.id), { recursive: true, force: true })
       }
-      failed = true
+    }
+
+    try {
+      while (!stopping) {
+        const { entries } = await queue.list('pending')
+        const pick = entries.find((entry) => !busy.has(entry.graph.id) && !active.has(entry.id))
+
+        if (pick !== undefined && active.size < jobs) {
+          const running = runOne(pick).finally(() => {
+            active.delete(pick.id)
+            busy.delete(pick.graph.id)
+          })
+          active.set(pick.id, running)
+          busy.add(pick.graph.id)
+          continue
+        }
+
+        if (opts.once === true && active.size === 0) break
+        await sleep(pick === undefined ? 400 : 200)
+      }
+
+      if (!(await settle(active))) {
+        for (const id of active.keys()) await queue.interrupt(id, '停止超时，强制中断')
+        console.error(`超过 30 秒未收尾，记 interrupted：${[...active.keys()].join('、')}`)
+      }
     } finally {
-      await rm(join(tmpRoot(dataRoot), entry.id), { recursive: true, force: true })
-    }
-  }
-
-  try {
-    while (!stopping) {
-      const { entries } = await queue.list('pending')
-      const pick = entries.find((entry) => !busy.has(entry.graph.id) && !active.has(entry.id))
-
-      if (pick !== undefined && active.size < jobs) {
-        const running = runOne(pick).finally(() => {
-          active.delete(pick.id)
-          busy.delete(pick.graph.id)
-        })
-        active.set(pick.id, running)
-        busy.add(pick.graph.id)
-        continue
-      }
-
-      if (opts.once === true && active.size === 0) break
-      await sleep(pick === undefined ? 400 : 200)
-    }
-
-    if (!(await settle(active))) {
-      for (const id of active.keys()) await queue.interrupt(id, '停止超时，强制中断')
-      console.error(`超过 30 秒未收尾，记 interrupted：${[...active.keys()].join('、')}`)
+      process.off('SIGINT', stop)
+      process.off('SIGTERM', stop)
+      await triggers?.stop()
+      console.log('daemon 退出')
     }
   } finally {
-    process.off('SIGINT', stop)
-    process.off('SIGTERM', stop)
     await releaseLock(lock)
-    console.log('daemon 退出')
   }
 
   if (failed) process.exitCode = 1

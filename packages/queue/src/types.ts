@@ -15,8 +15,20 @@ export const TRIGGER_SOURCES = ['manual', 'cron', 'at', 'watch', 'webhook', 'eve
 export type TriggerSource = (typeof TRIGGER_SOURCES)[number]
 
 /**
+ * 入参快照：入队时字节已经进了 CAS，这里只记哈希、字节数与来路。
+ * `entry.json` 不记路径 —— 认领时文件可能已经被改过。
+ */
+export const INPUT_FROM = ['text', 'path', 'watch', 'webhook'] as const
+export type InputFrom = (typeof INPUT_FROM)[number]
+
+export interface InputRef {
+  readonly sha256: string
+  readonly bytes: number
+  readonly from: InputFrom
+}
+
+/**
  * `entry.json` 不可变，重试次数由 `retried` 事件推算，不写回这里。
- * 输入此刻只是文本；路径与内容寻址的快照在触发源那一步补。
  */
 export interface QueueEntry {
   readonly id: string
@@ -24,7 +36,9 @@ export interface QueueEntry {
   readonly source: TriggerSource
   /** 触发源给的槽，仅记录：cron 槽、监听到的文件、请求路径等。 */
   readonly slot?: string
-  readonly inputs: Readonly<Record<string, string>>
+  /** cron 追赶时跳过的槽数，其余来源不填。 */
+  readonly skippedSlots?: number
+  readonly inputs: Readonly<Record<string, InputRef>>
   /** 去重键由触发源给，不含随机数。 */
   readonly dedupeKey: string
   readonly enqueuedAt: number
@@ -59,7 +73,8 @@ export type EnqueueInput = {
   readonly source: TriggerSource
   readonly dedupeKey: string
   readonly slot?: string
-  readonly inputs?: Readonly<Record<string, string>>
+  readonly skippedSlots?: number
+  readonly inputs?: Readonly<Record<string, InputRef>>
   readonly now?: number
 }
 

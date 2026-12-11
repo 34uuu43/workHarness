@@ -30,7 +30,7 @@ import {
 } from '@wh/graph'
 import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
 import { isQueueState, newEntryId, Queue, QUEUE_STATES } from '@wh/queue'
-import { nodeDir, readBoard, type BoardEvent } from '@wh/runs'
+import { nodeDir, readBoard, Cas, casRoot, type BoardEvent } from '@wh/runs'
 import { boot } from './app.ts'
 import { connectionTable } from './connections.ts'
 import { daemon, type DaemonOptions } from './daemon.ts'
@@ -38,6 +38,8 @@ import { doctor } from './doctor.ts'
 import { compileChecked, dataRootOf, graphFile, runGraph, type RunOptions } from './execute.ts'
 import { checkFixtures, recordFixtures } from './fixtures.ts'
 import { regression } from './regression.ts'
+import { snapshotInputs, type InputValue } from './snapshot.ts'
+import { DEFAULT_HOOK_PORT } from './triggers.ts'
 
 const program = new Command('harness').description('上下文包工作流执行器').version('0.0.0')
 
@@ -462,7 +464,10 @@ const guard = (fn: () => Promise<void>) => async (): Promise<void> => {
   try {
     await fn()
   } catch (error) {
-    console.error((error as Error).message)
+    const code = (error as { code?: string }).code
+    console.error(
+      code === undefined ? (error as Error).message : `${code}：${(error as Error).message}`,
+    )
     process.exitCode = 1
   }
 }
@@ -585,12 +590,27 @@ const queue = program.command('queue').description('持久队列：入队与查�
 /** `name=value`，只按第一个 `=` 切。 */
 const pairs = (value: string, prev: string[]): string[] => [...prev, value]
 
-function parseInputs(raw: readonly string[]): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const item of raw) {
+/**
+ * `name=value`，只按第一个 `=` 切。
+ * `--input` 是文本，`--input-file` 是文件；同名时文件压过文本。
+ */
+function parseInputs(
+  text: readonly string[],
+  files: readonly string[],
+): Record<string, InputValue> {
+  const out: Record<string, InputValue> = {}
+  const split = (item: string): [string, string] => {
     const at = item.indexOf('=')
-    if (at <= 0) throw new Error(`--input 要写成 name=value：${item}`)
-    out[item.slice(0, at)] = item.slice(at + 1)
+    if (at <= 0) throw new Error(`入参要写成 name=value：${item}`)
+    return [item.slice(0, at), item.slice(at + 1)]
+  }
+  for (const item of text) {
+    const [name, value] = split(item)
+    out[name] = { text: value, from: 'text' }
+  }
+  for (const item of files) {
+    const [name, value] = split(item)
+    out[name] = { path: value, from: 'path' }
   }
   return out
 }
@@ -601,18 +621,35 @@ queue
   .option('--data <dir>', '数据根目录')
   .option('--slot <text>', '槽说明，仅记录')
   .option('--input <name=value>', '文本入参，可重复', pairs, [])
+  .option('--input-file <name=path>', '文件入参，拷进 CAS，可重复', pairs, [])
   .option('--dedupe <key>', '去重键；缺省每次都是新键')
   .action(
-    (rawRef: string, opts: { data?: string; slot?: string; input?: string[]; dedupe?: string }) =>
+    (
+      rawRef: string,
+      opts: {
+        data?: string
+        slot?: string
+        input?: string[]
+        inputFile?: string[]
+        dedupe?: string
+      },
+    ) =>
       guard(async () => {
         const ref = parseRef(rawRef)
         if (typeof ref === 'string') throw new Error(ref)
         if (ref.version === undefined) throw new Error('queue add 要写版本：`<id>@<N>`')
-        const file = graphPath(resolveHome().graphs, ref.id, ref.version)
+        const root = resolveHome()
+        const file = graphPath(root.graphs, ref.id, ref.version)
         if (!existsSync(file)) throw new Error(`图文件不在：${file}`)
 
-        const inputs = parseInputs(opts.input ?? [])
-        const store = new Queue(dataRootOf(opts.data))
+        const graph = await compileChecked(file, root.graphs)
+        const dataRoot = dataRootOf(opts.data)
+        const inputs = await snapshotInputs(
+          graph,
+          parseInputs(opts.input ?? [], opts.inputFile ?? []),
+          new Cas(casRoot(dataRoot)),
+        )
+        const store = new Queue(dataRoot)
         const result = await store.enqueue({
           graph: { id: graphId(ref.id), version: ref.version },
           source: 'manual',
@@ -672,10 +709,13 @@ queue
       console.log(`状态: ${file.state}`)
       console.log(`图: ${entry.graph.id}@${entry.graph.version}`)
       console.log(`来源: ${entry.source}${entry.slot === undefined ? '' : `  ${entry.slot}`}`)
+      if (entry.skippedSlots !== undefined) console.log(`跳过槽数: ${entry.skippedSlots}`)
       console.log(`去重键: ${entry.dedupeKey}`)
       console.log(`入队: ${new Date(entry.enqueuedAt).toISOString()}`)
-      for (const [name, value] of Object.entries(entry.inputs)) {
-        console.log(`入参 ${name}: ${value}`)
+      for (const [name, ref] of Object.entries(entry.inputs)) {
+        console.log(
+          `入参 ${name}: ${ref.bytes} 字节  sha256 ${ref.sha256.slice(0, 12)}  (${ref.from})`,
+        )
       }
       console.log('事件:')
       for (const event of file.events) {
@@ -703,11 +743,21 @@ program
   .description('无人值守：认领队列并跑（单实例；闸门自动放行）')
   .option('--data <dir>', '数据根目录')
   .option('--jobs <n>', '同时运行的条目数', '1')
-  .option('--once', '排干当前队列后退出')
+  .option('--once', '先补投错过的 cron/at 再排干当前队列，然后退出')
+  .option('--host <ip>', 'webhook 监听地址，缺省 127.0.0.1')
+  .option('--port <n>', `webhook 端口，缺省 ${DEFAULT_HOOK_PORT}`)
   .option('--model <provider/model>', '压过图里的模型绑定，临时全图改；缺省读 WH_MODEL')
   .option('--connections <file>', '连接表（名字 → baseURL/models）；缺省读 WH_CONNECTIONS')
   .option('--provider <file>', '单条目糖：一个 provider JSON 当一条连接，名字取文件里的 name')
-  .action((opts: DaemonOptions) => guard(() => daemon({ ...opts, jobs: Number(opts.jobs ?? 1) }))())
+  .action((opts: DaemonOptions) =>
+    guard(() =>
+      daemon({
+        ...opts,
+        jobs: Number(opts.jobs ?? 1),
+        ...(opts.port === undefined ? {} : { port: Number(opts.port) }),
+      }),
+    )(),
+  )
 
 function describeEvent(event: BoardEvent): string {
   const raw = event as unknown as Record<string, unknown>
