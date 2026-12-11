@@ -114,7 +114,7 @@ pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志
 - **地址不进仓库**：本地放 `connections.json`（已 ignore）或仓库外。CI 的 secret `WH_CONNECTIONS_JSON` 存整张表原文，图里同名条目在那边指到公网，见 [docs/ci/README.md](docs/ci/README.md)。回归不传 `--model`，跑的就是图里的绑定；fixture 记的模型只作溯源，对不上只提示。
 - CI 能不能连到模型，先用 `gh workflow run probe-net.yml` 现验，它会拿表里第一条连接真发一次 completion。
 
-节点级绑定（`node.model` / `graph.defaultModel`）：agent 节点写 `model: deep/some-model`，或图头写 `defaultModel` 给全图兜底，节点写了就盖过图头。优先级 `--model`（或 `WH_MODEL`） > `node.model` > `graph.defaultModel`。agent 节点两处都没有 lint 就红；join / tool 写了 `model` 也红。动态子节点不写模型，继承 spawn 它的父节点。
+节点级绑定（`node.model` / `graph.defaultModel`）：agent 节点写 `model: deep/some-model`，或图头写 `defaultModel` 给全图兜底，节点写了就盖过图头。优先级 `--model`（或 `WH_MODEL`） > `node.model` > `graph.defaultModel`。agent 节点两处都没有 lint 就红；join / tool 写了 `model` 也红。动态子节点不写模型，继承 spawn 它的父节点。参考图 v3 是现成样例：`web` 绑 `deep/m`，`docs` 绑 `local/m`。
 
 节点跑不动时先看 `harness trace`：`acp.log` 里有每一步工具调用。设 `WH_DEBUG=1` 会额外打印权限闸门拒掉的路径（默认沉默，拒绝很常见）。
 

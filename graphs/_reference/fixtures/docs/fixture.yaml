@@ -2,6 +2,7 @@ from:
   run: 20261210102109-q525vu
   node: docs
   version: 1
+  model: deep/m
   graphSha: 9199c8a007d8
 inputs:
   - as: topic.md
