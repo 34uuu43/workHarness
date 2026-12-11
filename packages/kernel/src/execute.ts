@@ -84,6 +84,8 @@ export interface RunOptions {
   readonly json?: boolean
   /** 指定 runId；daemon 要先把它写进队列事件，再起跑。 */
   readonly runId?: RunId
+  /** 外部掐断（条目墙钟）：等同于 `scheduler.cancel()`。 */
+  readonly signal?: AbortSignal
 }
 
 export interface RunContext {
@@ -224,10 +226,14 @@ export async function runGraph(
 
   console.log(`run ${runId}  ${graph.id}@${graph.version}  data=${dataRoot}`)
   const gates = watchGates(scheduler, opts.yes === true)
+  const onAbort = (): void => scheduler?.cancel()
+  if (opts.signal?.aborted === true) onAbort()
+  else opts.signal?.addEventListener('abort', onAbort)
   try {
     await scheduler.start()
   } finally {
     gates.stop()
+    opts.signal?.removeEventListener('abort', onAbort)
   }
 
   const states = scheduler.states()

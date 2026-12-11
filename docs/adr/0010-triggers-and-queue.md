@@ -67,6 +67,7 @@ C 的代价是多一个常驻进程和一份 `data/queue/` 状态；换来的是
 - 同一 `<graph id>` 默认串行：上一条未终态时，新条目留在 `pending`，不抢跑（跨图可并行到 `jobs`）。
 - 重试只对可重试失败：执行器起不来、CAS/IO 瞬时错、看护进程异常。`budget-exceeded`、`cancelled`、闸门被拒、lint 不过不重试。
 - 退避 `1m → 5m → 15m`，最多 3 次；耗尽进 `dead/` 并发通知。`queue retry <id>` 可手工把 `dead` 拉回 `pending` 并清零计数。
+- 到点标记写条目目录里的 `retry-at`（跟着目录一起搬），认领时删掉；重启后照样要等完退避。`queue retry` 是人的决定：写 `reset` 事件、不带退避，但 TTL 内同键去重仍生效。
 
 ### 3.6 触发源
 

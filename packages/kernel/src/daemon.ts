@@ -7,7 +7,7 @@ import { graphPath } from '@wh/graph'
 import { resolveHome } from '@wh/platform'
 import { daemonLock, Queue, tmpRoot, type QueueEntry } from '@wh/queue'
 import { Cas, casRoot, readBoard } from '@wh/runs'
-import { dataRootOf, runGraph } from './execute.ts'
+import { dataRootOf, compileChecked, runGraph } from './execute.ts'
 import { startTriggers, type Triggers } from './triggers.ts'
 
 interface Lock {
@@ -27,7 +27,47 @@ export interface DaemonOptions {
   readonly port?: number
 }
 
+/** 可重试失败的次数与间隔：用完就进死信。 */
+const DEFAULT_BACKOFF_MS = [60_000, 300_000, 900_000] as const
+/** 条目墙钟在图预算之外留的宽限。 */
+export const WALL_GRACE_MS = 60_000
+
+/**
+ * 只重试这些码：执行器起不来、看护进程异常、CAS/IO 瞬时错。
+ * `budget-exceeded`、`cancelled`、闸门断言、lint/图错都不重试。
+ */
+const RETRYABLE = new Set([
+  'executor-spawn-failed',
+  'launch-failed',
+  'lease-closed',
+  'agent-error',
+  'daemon-error',
+  'EIO',
+  'EBUSY',
+  'EMFILE',
+  'ENFILE',
+  'ETIMEDOUT',
+])
+
+/** `WH_BACKOFF_MS=60000,300000,900000`；空串回默认，长度即最大重试次数。 */
+function backoffOf(raw: string | undefined): number[] {
+  if (raw === undefined || raw.trim() === '') return [...DEFAULT_BACKOFF_MS]
+  const list = raw.split(',').map((part) => Number(part.trim()))
+  if (list.length === 0 || list.some((ms) => !Number.isInteger(ms) || ms < 0)) {
+    throw new Error(`WH_BACKOFF_MS 要写成逗号分隔的非负整数：${raw}`)
+  }
+  return list
+}
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** `WH_WALL_GRACE_MS` 只为测试缩短；缺省 60 秒。 */
+function graceOf(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return WALL_GRACE_MS
+  const ms = Number(raw)
+  if (!Number.isInteger(ms) || ms < 0) throw new Error(`WH_WALL_GRACE_MS 要写成非负整数：${raw}`)
+  return ms
+}
 
 const alive = (pid: number): boolean => {
   try {
@@ -92,6 +132,15 @@ async function reasonOf(dataRoot: string, runId: RunId): Promise<string> {
   return `${failed.event.code}: ${failed.event.message}`.slice(0, 240)
 }
 
+/** 首选条失败码，只用来判能不能重试；没有就按不可重试处理。 */
+async function failureCode(dataRoot: string, runId: RunId): Promise<string> {
+  const lines = await readBoard(dataRoot, runId).catch(() => [])
+  const failed = lines.find((line) => line.event.kind === 'node-failed')
+  return failed === undefined || failed.event.kind !== 'node-failed'
+    ? 'run-failed'
+    : failed.event.code
+}
+
 /** 等所有在跑的收尾，超过 30 秒返回 false。计时器要清掉，否则 `--once` 会多挂 30 秒。 */
 async function settle(active: ReadonlyMap<string, Promise<void>>): Promise<boolean> {
   if (active.size === 0) return true
@@ -117,6 +166,8 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
   const cas = new Cas(casRoot(dataRoot))
 
   const jobs = opts.jobs ?? 1
+  const backoff = backoffOf(process.env['WH_BACKOFF_MS'])
+  const grace = graceOf(process.env['WH_WALL_GRACE_MS'])
   if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`--jobs 必须是 ≥1 的整数：${opts.jobs}`)
   if (
     opts.port !== undefined &&
@@ -176,17 +227,52 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
         return
       }
 
-      let finished = false
+      const abort = new AbortController()
+      let wallKilled = false
+      let timer: NodeJS.Timeout | undefined
+      let settled = false
+
+      /**
+       * 收尾只落一次：`done` 直接终态；可重试失败回 `pending` 等退避；
+       * 其余（含退避用完、墙钟）进死信。
+       */
+      const settle = async (
+        outcome: 'done' | 'retry' | 'dead',
+        code: string,
+        reason: string,
+      ): Promise<'done' | 'retry' | 'dead'> => {
+        settled = true
+        if (outcome === 'done') {
+          await queue.finish(entry.id, 'done')
+          return 'done'
+        }
+        const used = await queue.attempts(entry.id).catch(() => 0)
+        const delay = outcome === 'retry' && RETRYABLE.has(code) ? backoff[used] : undefined
+        if (delay !== undefined) {
+          const at = await queue.scheduleRetry(entry.id, delay, `${code}：${reason}`)
+          console.log(
+            `重试 ${used + 1}/${backoff.length}  ${entry.id}  等 ${Math.ceil((at - Date.now()) / 1000)} 秒`,
+          )
+          return 'retry'
+        }
+        await queue.finish(entry.id, 'dead', reason === '' ? code : `${code}：${reason}`)
+        failed = true
+        return 'dead'
+      }
+
       try {
-        const file = graphPath(resolveHome().graphs, entry.graph.id, entry.graph.version)
+        const root = resolveHome()
+        const file = graphPath(root.graphs, entry.graph.id, entry.graph.version)
         if (!existsSync(file)) {
+          settled = true
           await queue.interrupt(entry.id, '图文件不在')
-          finished = true
           failed = true
           console.error(`${entry.id} 图文件不在：${file}`)
           return
         }
 
+        // 先编译：图错不值得起跑；顺带拿预算做墙钟。
+        const graph = await compileChecked(file, root.graphs)
         const runId = newRunId()
         await queue.start(entry.id, runId)
         console.log(`跑 ${entry.id}  ${entry.graph.id}@${entry.graph.version}  run=${runId}`)
@@ -202,30 +288,53 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
           inputs.push(`${name}=${target}`)
         }
 
-        const outcome = await runGraph(file, { ...pass, runId, input: inputs, yes: true })
-        if (!outcome.ok) failed = true
-        await queue.finish(
-          entry.id,
-          outcome.ok ? 'done' : 'dead',
-          outcome.ok ? undefined : await reasonOf(dataRoot, outcome.runId),
-        )
-        finished = true
-        await triggers?.finished(entry.graph, outcome.ok, outcome.runId)
+        // 条目墙钟 = 图预算 + 宽限；到点走 cancel 掐整跑，记 budget-exceeded，不重试。
+        const wall = graph.budget.wallMs + grace
+        timer = setTimeout(() => {
+          wallKilled = true
+          console.log(`条目 ${entry.id} 到墙钟 ${wall}ms，掐整跑`)
+          abort.abort()
+        }, wall)
+
+        const outcome = await runGraph(file, {
+          ...pass,
+          runId,
+          input: inputs,
+          yes: true,
+          signal: abort.signal,
+        })
+
+        let result: 'done' | 'retry' | 'dead'
+        if (wallKilled) {
+          result = await settle('dead', 'budget-exceeded', await reasonOf(dataRoot, outcome.runId))
+        } else if (outcome.ok) {
+          result = await settle('done', '', '')
+        } else {
+          const code = await failureCode(dataRoot, outcome.runId)
+          result = await settle('retry', code, await reasonOf(dataRoot, outcome.runId))
+        }
+        // 重排的条目还在等退避，事件要等真正终态才发。
+        if (result !== 'retry') await triggers?.finished(entry.graph, outcome.ok, outcome.runId)
       } catch (error) {
+        const code = (error as { code?: string }).code ?? 'daemon-error'
         const message = (error as Error).message
         console.error(`${entry.id} 起跑失败：${message}`)
-        if (!finished) {
+        if (!settled) {
           const state = await queue.stateOf(entry.id).catch(() => undefined)
           const settleDown = async (): Promise<void> => {
-            if (state === 'running') await queue.finish(entry.id, 'dead', message)
-            else if (state === 'claimed') await queue.interrupt(entry.id, message)
+            if (state === 'running') {
+              await settle(wallKilled ? 'dead' : 'retry', code, message)
+            } else if (state === 'claimed') {
+              await queue.interrupt(entry.id, message)
+            }
           }
           await settleDown().catch((again: Error) => {
             console.error(`${entry.id} 落死信也失败：${again.message}`)
           })
+          if (state === 'claimed') failed = true
         }
-        failed = true
       } finally {
+        if (timer !== undefined) clearTimeout(timer)
         await rm(join(tmpRoot(dataRoot), entry.id), { recursive: true, force: true })
       }
     }
@@ -233,7 +342,18 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
     try {
       while (!stopping) {
         const { entries } = await queue.list('pending')
-        const pick = entries.find((entry) => !busy.has(entry.graph.id) && !active.has(entry.id))
+        let nextDue = Number.POSITIVE_INFINITY
+        let pick: QueueEntry | undefined
+        for (const entry of entries) {
+          if (active.has(entry.id) || busy.has(entry.graph.id)) continue
+          const at = await queue.retryAt(entry.id)
+          if (at !== undefined) {
+            nextDue = Math.min(nextDue, at)
+            continue
+          }
+          pick = entry
+          break
+        }
 
         if (pick !== undefined && active.size < jobs) {
           const running = runOne(pick).finally(() => {
@@ -245,7 +365,14 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
           continue
         }
 
-        if (opts.once === true && active.size === 0) break
+        // `--once` 排队干：没在跑、只剩等退避的，就等到最近一条到点再走。
+        if (opts.once === true && active.size === 0) {
+          if (entries.length === 0) break
+          if (nextDue !== Number.POSITIVE_INFINITY) {
+            await sleep(Math.min(Math.max(nextDue - Date.now(), 20), 1000))
+            continue
+          }
+        }
         await sleep(pick === undefined ? 400 : 200)
       }
 
