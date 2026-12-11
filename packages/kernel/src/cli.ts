@@ -699,7 +699,8 @@ queue
   .option('--json', '原始 JSON')
   .action((id: string, opts: { data?: string; json?: boolean }) =>
     guard(async () => {
-      const file = await new Queue(dataRootOf(opts.data)).get(id)
+      const queue = new Queue(dataRootOf(opts.data))
+      const file = await queue.get(id)
       if (opts.json === true) {
         console.log(JSON.stringify(file))
         return
@@ -707,6 +708,10 @@ queue
       const entry = file.entry
       console.log(`id: ${entry.id}`)
       console.log(`状态: ${file.state}`)
+      const attempts = await queue.attempts(id)
+      if (attempts > 0) console.log(`自动重试过: ${attempts} 次（queue retry 后清零）`)
+      const next = await queue.retryAt(id)
+      if (next !== undefined) console.log(`下次重试: ${new Date(next).toISOString()}`)
       console.log(`图: ${entry.graph.id}@${entry.graph.version}`)
       console.log(`来源: ${entry.source}${entry.slot === undefined ? '' : `  ${entry.slot}`}`)
       if (entry.skippedSlots !== undefined) console.log(`跳过槽数: ${entry.skippedSlots}`)

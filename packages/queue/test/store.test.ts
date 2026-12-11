@@ -192,7 +192,7 @@ describe('状态机', () => {
     await expect(queue.finish(id, 'done')).rejects.toMatchObject({ code: 'queue-missing' })
   })
 
-  it('失败落 dead，retry 拉回 pending 并记次数', async () => {
+  it('失败落 dead，手工 retry 拉回 pending 并清零自动重试计数', async () => {
     const { id } = await queue.enqueue(input())
     await queue.claim(id)
     await queue.start(id, runId('run-1'))
@@ -206,7 +206,41 @@ describe('状态机', () => {
 
     await queue.retry(id, '手工重试')
     expect(await stateOf(id)).toBe('pending')
+    expect(await queue.attempts(id)).toBe(0)
+    expect((await queue.events(id)).at(-1)).toMatchObject({ kind: 'reset', reason: '手工重试' })
+  })
+
+  it('自动退避回 pending、落 retry-at，认领时清掉标记', async () => {
+    const { id } = await queue.enqueue(input())
+    await queue.claim(id)
+    await queue.start(id, runId('run-1'))
+
+    const at = await queue.scheduleRetry(id, 60_000, 'agent-error：断了')
+    expect(await stateOf(id)).toBe('pending')
+    expect(at).toBeGreaterThan(Date.now())
     expect(await queue.attempts(id)).toBe(1)
+    expect(await queue.retryAt(id)).toBe(at)
+    expect((await queue.events(id)).at(-1)).toMatchObject({
+      kind: 'retried',
+      reason: 'agent-error：断了',
+      retryAt: at,
+    })
+
+    // 到点后 `retryAt` 返回 undefined，认领把标记删掉。
+    expect(await queue.retryAt(id, at + 1)).toBeUndefined()
+    await queue.claim(id)
+    const pendingFile = join(entryDir(root, 'claimed', id), 'retry-at')
+    await expect(readFile(pendingFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await queue.attempts(id)).toBe(1)
+  })
+
+  it('退避为负直接拒', async () => {
+    const { id } = await queue.enqueue(input())
+    await queue.claim(id)
+    await queue.start(id, runId('run-1'))
+    await expect(queue.scheduleRetry(id, -1, 'x')).rejects.toMatchObject({
+      code: 'queue-bad-input',
+    })
   })
 
   it('interrupt 只接在途，落 dead 带原因', async () => {

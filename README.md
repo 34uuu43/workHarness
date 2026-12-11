@@ -87,8 +87,8 @@ pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志
 # 队列：触发只投递，执行只有 daemon 的认领循环（见 docs/adr/0010）
 pnpm harness queue add <id>@<N> --input k=文本   # 入队一条；`--input-file k=path` 拷文件，`--dedupe` 同键只留一个
 pnpm harness queue list [state]              # 看 pending/claimed/running/done/dead
-pnpm harness queue show <id>                 # 单条：来源、去重键、事件
-pnpm harness queue retry <id>                # 死信拉回 pending
+pnpm harness queue show <id>                 # 单条：来源、去重键、事件、重试次数与下次到点
+pnpm harness queue retry <id>                # 死信拉回 pending，并清零自动重试计数
 pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领队列并跑；闸门自动放行，单实例
 ```
 
@@ -111,6 +111,8 @@ pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领
 - webhook 密钥首次启用时生成在 `data/queue/token`（权限 0600）。签名串是 `<X-Wh-Timestamp>.<body>`，`X-Wh-Signature: sha256=<hex>`，时间窗 ±5 分钟；同 `Idempotency-Key` 只产生一条。
 - 只跑每个图 id 的最高版；跨图 webhook 路径重复、watch 图第二个必填入参，daemon 启动时就拒。
 - `--once` 先补投错过的 cron/at，再排干当前队列，给 CI 与排障用。
+- 可重试失败（执行器起不来、CAS/IO 瞬时错、看护进程异常）按 `1m → 5m → 15m` 重投，最多 3 次；用完进死信，人工 `queue retry` 清零计数。`WH_BACKOFF_MS` 可改间隔（逗号分隔毫秒）。
+- 条目墙钟 = 图 `budget.wallMs` + 60 秒宽限，到点掐整跑并记 `budget-exceeded`，不重试。
 
 闸门想自己在真机上验一遍：`tsx scripts/gate-check.ts <data> <provider.json> <topic.txt>` 会停在 human 闸门并取消，再用 `harness resume <runId>` 收尾（图是 `graphs/gate-check/v1.yaml`）。
 

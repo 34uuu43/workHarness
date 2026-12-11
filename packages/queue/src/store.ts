@@ -1,11 +1,12 @@
 ﻿import { isSlug, type GraphRef, type RunId } from '@wh/contracts'
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, readdir, rename, stat } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { newEntryId, isEntryId } from './ids.ts'
 import {
   ENTRY_FILE,
   EVENTS_FILE,
+  RETRY_FILE,
   entryDir,
   inboxRoot,
   queueRoot,
@@ -259,13 +260,30 @@ export class Queue {
       })
   }
 
-  /** 重试次数由事件推算，`entry.json` 保持不可变。 */
+  /** 重试次数由事件推算，`entry.json` 保持不可变；`queue retry` 写 `reset` 清零。 */
   async attempts(id: string): Promise<number> {
-    return (await this.events(id)).filter((event) => event.kind === 'retried').length
+    const events = await this.events(id)
+    let lastReset = -1
+    events.forEach((event, index) => {
+      if (event.kind === 'reset') lastReset = index
+    })
+    return events.slice(lastReset + 1).filter((event) => event.kind === 'retried').length
+  }
+
+  /** 退避到点时刻；没有或在过去都返回 `undefined`。 */
+  async retryAt(id: string, now = Date.now()): Promise<number | undefined> {
+    const state = await this.stateOf(id)
+    if (state === undefined) return undefined
+    const raw = await readFile(join(entryDir(this.dataRoot, state, id), RETRY_FILE), 'utf8').catch(
+      () => '',
+    )
+    const at = Number(raw.trim())
+    return Number.isFinite(at) && at > now ? at : undefined
   }
 
   async claim(id: string, now = Date.now()): Promise<QueueEntry> {
     const dir = await this.#move(id, 'pending', 'claimed')
+    await rm(join(dir, RETRY_FILE), { force: true })
     await appendEvent(dir, { at: now, kind: 'claimed' })
     return this.#entry(id, 'claimed')
   }
@@ -289,14 +307,39 @@ export class Queue {
     })
   }
 
-  /** 死信拉回待跑；重试策略（次数、退避）在上面一层。 */
+  /**
+   * 死信拉回待跑：这是**人**的决定，重试计数清零，也不带退避。
+   * 自动退避走 `scheduleRetry`。
+   */
   async retry(id: string, reason?: string, now = Date.now()): Promise<void> {
     const dir = await this.#move(id, 'dead', 'pending')
+    await rm(join(dir, RETRY_FILE), { force: true })
     await appendEvent(dir, {
       at: now,
-      kind: 'retried',
+      kind: 'reset',
       ...(reason === undefined ? {} : { reason }),
     })
+  }
+
+  /**
+   * 自动重试：`running` 回 `pending`，写一条 `retried` 与到点标记。
+   *
+   * 标记落盘而不是靠内存，重启后照样要等完退避。
+   */
+  async scheduleRetry(
+    id: string,
+    delayMs: number,
+    reason: string,
+    now = Date.now(),
+  ): Promise<number> {
+    if (!Number.isFinite(delayMs) || delayMs < 0) {
+      throw new QueueError('queue-bad-input', `退避时长不合法：${delayMs}`)
+    }
+    const dir = await this.#move(id, 'running', 'pending')
+    const at = now + delayMs
+    await truncateDurable(join(dir, RETRY_FILE), String(at))
+    await appendEvent(dir, { at: now, kind: 'retried', reason, retryAt: at })
+    return at
   }
 
   /** 崩溃接管：`claimed` / `running` 统一记 `interrupted` 落死信，不自动续跑。 */

@@ -49,6 +49,7 @@ export const EVENT_KINDS = [
   'claimed',
   'started',
   'retried',
+  'reset',
   'finished',
   'dead',
   'interrupted',
@@ -60,6 +61,8 @@ export interface QueueEvent {
   readonly kind: EventKind
   readonly reason?: string
   readonly runId?: RunId
+  /** `retried` 专用：到这个时刻才允许再认领。 */
+  readonly retryAt?: number
 }
 
 export interface QueueFile {

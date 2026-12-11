@@ -10,6 +10,8 @@ import type { QueueState } from './types.ts'
 export const QUEUE_DIR = 'queue'
 export const ENTRY_FILE = 'entry.json'
 export const EVENTS_FILE = 'events.jsonl'
+/** 退避到点才会被认领；跟着条目目录一起搬，认领时删掉。 */
+export const RETRY_FILE = 'retry-at'
 export const DAEMON_LOCK = 'daemon.lock'
 
 export const queueRoot = (dataRoot: string): string => join(dataRoot, QUEUE_DIR)

@@ -39,6 +39,7 @@ data/
     pending|claimed|running|done|dead/<id>/  # 目录所在层就是状态
       entry.json  # 不可变：图引用、触发源、去重键、入参的 CAS 哈希、跳过的 cron 槽数
       events.jsonl # 只追加并 fsync
+      retry-at     # 自动重试的到点时刻，认领时删掉；人工 retry 不带它
     seen/<sha256>  # 去重索引，值是该键的条目 id，终态保留 7 天
     tmp/ inbox/    # 入队临时目录、watch 落点（`inbox/<graph>/`）
     token          # webhook 的 HMAC 密钥，首次启用时生成
