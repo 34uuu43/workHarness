@@ -59,7 +59,7 @@ M2.5 约束：
 
 触发只投递，执行只有 `runGraph` 一条路；队列在 `data/queue/`，与 `runs/`、`cas/` 平级。
 
-26. ADR-0010 落文档 + 本表续写 + roadmap 口径（纯文档，草案待批）
+26. ~~ADR-0010 落文档 + 本表续写 + roadmap 口径（纯文档，草案待批）~~（已完成）
 27. `trigger` 严格校验：cron 段数与时区、`at` 必须未来、`watch` glob 与根、`webhook` 路径唯一、`manual` 不动；坏触发在 lint 阶段红
 28. 队列存储与状态机：`entries/<id>/entry.json` + 只追加 `events.jsonl`、顶层目录即状态、`seen` 去重索引与 TTL、ULID、原子 rename；`queue list/show` 与 `--once`
 29. daemon 骨架：单实例锁、认领循环、`--jobs`、同图串行、闸门自动放行并把说明进通知；`run` 路径零改动
