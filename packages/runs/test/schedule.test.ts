@@ -616,3 +616,70 @@ describe('宿主内节点', () => {
     expect(body).not.toContain('\uFFFD')
   })
 })
+
+describe('模型下发', () => {
+  const seen = new Map<string, string | undefined>()
+  const talker: Executor = {
+    kind: 'stub',
+    capabilities: () => ['stream'],
+    async cancel() {},
+    async *run(req: RunRequest, ctx: RunCtx): AsyncIterable<RunEvent> {
+      const id = req.nodeId as string
+      seen.set(id, req.model)
+      if (id === 'root') {
+        await ctx.spawn({
+          name: 'child',
+          kind: 'agent',
+          contract: { objective: '做事', format: 'markdown', boundaries: ['只读'] },
+          await: false,
+        })
+      }
+      await mkdir(join(req.paths.work, '..', 'out'), { recursive: true })
+      await writeFile(join(req.paths.work, '..', 'out', 'summary.md'), `来自 ${id}\n`, 'utf8')
+      yield { kind: 'done', stopReason: 'completed' }
+    },
+  }
+
+  it('静态节点用表里的模型，动态子节点继承父节点', async () => {
+    const dataRoot = await workspace()
+    const pool = new SessionPool(4)
+    let scheduler: Scheduler | null = null
+    const runtime = createSpawnRuntime({
+      dataRoot,
+      runId: rid,
+      pool,
+      launch: (spawned, request) => {
+        if (scheduler === null) throw new Error('调度器没先建好')
+        return scheduler.launchSpawned(spawned, request)
+      },
+      limits: { ...DEFAULT_SPAWN_LIMITS, maxSessions: 200 },
+    })
+    scheduler = new Scheduler({
+      dataRoot,
+      runId: rid,
+      graph: graph([node('root')]),
+      runtime,
+      executor: talker,
+      models: new Map([[nodeId('root'), 'deep/m']]),
+    })
+
+    await scheduler.start()
+    expect(seen.get('root')).toBe('deep/m')
+    expect(seen.get('root/child-1')).toBe('deep/m')
+  })
+
+  it('表里没有的节点不设模型，交给执行器兜底', async () => {
+    const dataRoot = await workspace()
+    const pool = new SessionPool(4)
+    const runtime = createSpawnRuntime({ dataRoot, runId: rid, pool, launch: async () => {} })
+    const scheduler = new Scheduler({
+      dataRoot,
+      runId: rid,
+      graph: graph([node('root')]),
+      runtime,
+      executor: talker,
+    })
+    await scheduler.start()
+    expect(seen.get('root')).toBeUndefined()
+  })
+})

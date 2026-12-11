@@ -118,7 +118,7 @@ harness regression alpha@2 --require-all --jobs 1 --json     # 缺 fixture 也�
 
 每个 fixture 一个新 run、一个节点：`SchedulerOptions.frozen` 把录下的包直接塞进 `materialize`，节点间依赖摘掉（包已经带了输入），人工闸门自动放行。判的是**新契约能不能满足**：声明的产物在不在、有没有多写、缺 `summary.md`、超 `maxBytes`、token 超预算；只有 fixture 写了 `must_contain` 才查关键词。逐节点给 `pass` / `drift` / `fail` 与原因，任一非 `pass` 退出码 1。
 
-`model` 缺省读 `WH_MODEL`；`--provider` 与 `harness run` 同一份 provider JSON。回归要真模型，不像 `check` 那样离线。
+`model` 缺省读 `WH_MODEL`；连接用 `--connections` 或 `WH_CONNECTIONS`（`--provider` 是单条目糖），与 `harness run` 同一套解析。回归要真模型，不像 `check` 那样离线。
 
 缺 fixture（`fixture-missing`）、指着已删节点（`fixture-orphan`）、字节坏掉跳过（`fixture-bad`）都只进 `notes` 告警，不拦；`--require-all` 把缺 fixture 抬成失败。`--jobs` 默认 2，只影响回归自己的池。
 

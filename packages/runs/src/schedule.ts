@@ -80,6 +80,11 @@ export interface SchedulerOptions {
   readonly executor: Executor
   /** 回归重放：给节点就用这份冻结包，不再解析输入。 */
   readonly frozen?: (node: NodeId) => ContextPack | undefined
+  /**
+   * 每个 agent 节点这一跑用的模型，已经过连接表校验。
+   * 不在表里的节点（host、动态子节点）由执行器兜底；动态子节点继承父节点的模型。
+   */
+  readonly models?: ReadonlyMap<NodeId, string>
 }
 
 /**
@@ -100,6 +105,7 @@ export class Scheduler {
   readonly #diverged = new Map<NodeId, ReplayDivergedError>()
   readonly #errors = new Map<NodeId, { readonly code: string; readonly message: string }>()
   readonly #weighed = new Map<NodeId, number>()
+  readonly #models = new Map<NodeId, string>()
   readonly #logs = new Map<NodeId, string[]>()
   #settled: ((status: string) => void) | null = null
   #idleWait: (() => void) | null = null
@@ -165,6 +171,9 @@ export class Scheduler {
     }
     this.#nodes.set(asNode.id, asNode)
     this.#states.set(asNode.id, 'pending')
+    // 动态子节点不写模型：跟着 spawn 它的父节点走，父节点没有就不设。
+    const inherited = this.#models.get(node.spawnedBy ?? node.id)
+    if (inherited !== undefined) this.#models.set(asNode.id, inherited)
     await this.#launch(asNode, null)
   }
 
@@ -179,6 +188,7 @@ export class Scheduler {
       this.#nodes.set(node.id, node)
       this.#states.set(node.id, 'pending')
     }
+    for (const [id, model] of this.options.models ?? []) this.#models.set(id, model)
     // `cas/` 与 `nodes/` 是 run 期间 agent 最不该动的两个父目录：封住。
     // 宿主自己的写入走 `withWritableDir` 开短窗口；run 收尾再统一解封（归档要能读能改）。
     await mkdir(casRoot(dataRoot), { recursive: true })
@@ -381,6 +391,7 @@ export class Scheduler {
         }, budget.wallMs)
 
         try {
+          const model = this.#models.get(node.id)
           const events = this.options.executor.run(
             {
               runId: this.options.runId,
@@ -395,6 +406,7 @@ export class Scheduler {
               },
               pack,
               contract: node.contract,
+              ...(model === undefined ? {} : { model }),
               skills: [],
               budget,
               env: {},

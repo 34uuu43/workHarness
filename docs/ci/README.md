@@ -54,11 +54,15 @@ gh api -X DELETE repos/34uuu43/workHarness/rulesets/<id>
 - provider 在自己内网（RFC1918 私有地址），托管 runner 连不上，见下节。
 - 确定性守关还得靠 `scripts/graph-gate-check.mjs`：临时目录里塞未知字段、删迁移条目，断言 lint 非零退出 —— 门会不会拦，是被验过的。
 
-### provider 怎么给（只有一种形式）
+### 模型连接怎么给
 
-就是 `harness run --provider` 那一份 **provider JSON**，形状见 [`provider.example.json`](provider.example.json)：它是 opencode 的 provider 块（`name` / `baseURL` / `npm` / `models`，鉴权加 `options.apiKey`）。本地放 `provider.json`（已 gitignore），CI 里原文进 `WH_PROVIDER_JSON` secret，模型名进 `WH_MODEL` variable —— 两边同一份东西，没有第二种配法。
+本地与 CI 都用**连接表**：`{ "<名字>": { baseURL | options, models, npm? } }`，形状见 [`connections.example.json`](connections.example.json)。名字是图里 `provider/model` 的前缀，地址与 key 只活在表里；本地放 `connections.json`（已 gitignore），整张表原文进 secret。
 
-地址因此不进仓库，只活在 secret 的 `baseURL` 里。`provider.example.json` 里的 `<内网地址>` / `<模型名>` 是占位。
+> 第 22 步只落地了读取与校验，CI 脚本仍按单条目 `WH_PROVIDER_JSON` 读；第 24 步切到 `WH_CONNECTIONS_JSON`，在那之前别按新变量去配。
+
+只有一个连接时可以继续用单条目 **provider JSON**（`name` / `baseURL` / `npm` / `models`，鉴权加 `options.apiKey`），走 `--provider`，条目名取文件里的 `name`；形状见 [`provider.example.json`](provider.example.json)。两种来源同名即错。
+
+地址因此不进仓库，只活在 secret 的 `baseURL` 里。示例文件里的 `<内网地址>` / `<模型名>` 是占位。
 
 ### runner 得先能到 provider
 

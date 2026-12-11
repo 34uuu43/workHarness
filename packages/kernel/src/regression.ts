@@ -7,6 +7,7 @@ import {
   type GraphDef,
   type Node,
   type NodeId,
+  type ProviderTable,
   type RunId,
 } from '@wh/contracts'
 import { compileFile, graphDir, graphPath, parseRef, pinOf, versionsIn } from '@wh/graph'
@@ -21,6 +22,7 @@ import {
   Scheduler,
   SessionPool,
 } from '@wh/runs'
+import { resolveModels } from './connections.ts'
 import { fixtureDir, fixturesRoot, readFixture } from './fixtures.ts'
 
 export type Verdict = 'pass' | 'drift' | 'fail'
@@ -53,6 +55,10 @@ export interface RegressionOptions {
   /** `<id>` 或 `<id>@<N>`；不给版本取最高版。 */
   readonly ref: string
   readonly executor: (graph: GraphDef) => Executor
+  /** `--model` / `WH_MODEL`：压过图上的绑定。 */
+  readonly override?: string
+  /** 连接表，用来把 `provider/model` 解析成真连接。 */
+  readonly table?: ProviderTable
   readonly jobs?: number
   readonly requireAll?: boolean
 }
@@ -146,6 +152,8 @@ export async function regression(options: RegressionOptions): Promise<Regression
     graph,
     loaded.map((item) => item.node),
   )
+  // 先解析模型：连接不对就在建 run 目录之前炸掉。
+  const models = resolveModels(runGraph, options.table ?? new Map(), options.override)
   await mkdir(runDir(dataRoot, runId), { recursive: true })
   const pool = new SessionPool(
     options.jobs !== undefined && Number.isInteger(options.jobs) && options.jobs > 0
@@ -174,6 +182,7 @@ export async function regression(options: RegressionOptions): Promise<Regression
     runtime,
     executor: options.executor(runGraph),
     frozen: (id) => packs.get(id),
+    models,
   })
 
   const gate = setInterval(() => {

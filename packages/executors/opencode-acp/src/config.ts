@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { parseModel, type ProviderTable } from '@wh/contracts'
 
 /**
  * 权限档按深度分。**必须给每个节点写自己的 agent 并显式 `default_agent`**：
@@ -8,15 +9,11 @@ import { join } from 'node:path'
  */
 export type PermissionTier = 'wh-node' | 'wh-deep' | 'wh-leaf'
 
-export interface ProviderConfig {
-  readonly [key: string]: unknown
-}
-
 export interface AgentConfigOptions {
   readonly dir: string
   readonly model: string
-  readonly provider?: readonly string[]
-  readonly fallbackProviders?: readonly ProviderConfig[]
+  /** 连接表；只把 `model` 前缀那一条写进节点配置，别的连接的 key 不外溢。 */
+  readonly providers?: ProviderTable
 }
 
 const tierOf = (depth: number): PermissionTier => {
@@ -33,9 +30,7 @@ const PERMISSIONS: Readonly<Record<PermissionTier, Readonly<Record<string, strin
 
 /** 只认 `provider/model`：写错了会话建出来也没模型，不如早炸。 */
 export function checkModel(model: string): void {
-  if (!/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/i.test(model)) {
-    throw new Error(`模型必须是 provider/model：${model}`)
-  }
+  if (parseModel(model) === null) throw new Error(`模型必须是 provider/model：${model}`)
 }
 
 /**
@@ -62,16 +57,25 @@ export async function writeAgentConfig(
     ),
   }
 
-  if (options.provider !== undefined && options.provider.length > 0) {
-    const [provider, ...models] = options.provider
-    if (provider === undefined || modelOf(options.model) === undefined) {
-      throw new Error(`provider 与模型不匹配：${options.provider.join('/')}`)
+  if (options.providers !== undefined && options.providers.size > 0) {
+    const ref = parseModel(options.model)
+    if (ref === null) throw new Error(`模型必须是 provider/model：${options.model}`)
+    const block = options.providers.get(ref.connection)
+    if (block === undefined) {
+      throw new Error(`连接表里没有 ${ref.connection}（模型 ${options.model}）`)
     }
-    const name = providerOf(options.model)
+    if (!block.models.includes(ref.model)) {
+      throw new Error(`连接 ${ref.connection} 没提供模型 ${ref.model}`)
+    }
     config['provider'] = {
-      [name]: {
-        ...(options.fallbackProviders?.[0] ?? {}),
-        models: Object.fromEntries(models.map((model) => [model, { name: model }])),
+      [ref.connection]: {
+        ...(block.npm === undefined ? {} : { npm: block.npm }),
+        // `baseURL` 是常用字段，`options` 里也可以带鉴权；两边都给就合并，别丢地址。
+        options: {
+          ...(block.baseURL === undefined ? {} : { baseURL: block.baseURL }),
+          ...block.options,
+        },
+        models: Object.fromEntries(block.models.map((model) => [model, { name: model }])),
       },
     }
   }
@@ -83,8 +87,5 @@ export async function writeAgentConfig(
   )
   return tier
 }
-
-const providerOf = (model: string): string => model.split('/')[0] ?? ''
-const modelOf = (model: string): string | undefined => model.split('/')[1]
 
 export const tierFor = tierOf

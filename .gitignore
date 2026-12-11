@@ -16,3 +16,4 @@ build/
 Thumbs.db
 *.log
 coverage/
+/connections.json

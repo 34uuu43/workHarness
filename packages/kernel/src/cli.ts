@@ -13,7 +13,7 @@ import {
   type NodeId,
   type RunId,
 } from '@wh/contracts'
-import { AcpExecutor, checkModel } from '@wh/executor-acp'
+import { AcpExecutor } from '@wh/executor-acp'
 import {
   asArray,
   asRecord,
@@ -51,6 +51,7 @@ import {
   type BoardEvent,
 } from '@wh/runs'
 import { boot } from './app.ts'
+import { connectionTable, ConnectionsError, resolveModels } from './connections.ts'
 import { doctor } from './doctor.ts'
 import { checkFixtures, recordFixtures } from './fixtures.ts'
 import { regression } from './regression.ts'
@@ -410,7 +411,8 @@ program
   .description('按 fixture 重放某版图（每个 fixture 一个节点、一个新 run），按产物契约判定')
   .option('--data <dir>', '数据根目录')
   .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
-  .option('--provider <file>', 'provider JSON 文件（name / baseURL / models）')
+  .option('--connections <file>', '连接表（名字 → baseURL/models）；缺省读 WH_CONNECTIONS')
+  .option('--provider <file>', '单条目糖：一个 provider JSON 当一条连接，名字取文件里的 name')
   .option('--jobs <n>', '回归自己的池宽，默认 2', (value: string) => Number(value))
   .option('--require-all', '图上每个静态节点都必须有 fixture，缺了算失败')
   .option('--json', '输出 JSON')
@@ -419,6 +421,7 @@ program
       ref: string,
       opts: {
         model?: string
+        connections?: string
         provider?: string
         jobs?: number
         requireAll?: boolean
@@ -430,25 +433,27 @@ program
         const dataRoot = dataRootOf(opts.data)
         const root = resolveHome().graphs
         const model = opts.model ?? process.env['WH_MODEL']
+        const table = await connectionTable({
+          connections: opts.connections ?? process.env['WH_CONNECTIONS'],
+          provider: opts.provider,
+        })
         if (model === undefined || model === '') {
-          throw new Error('回归要真模型：给 --model provider/model，或设 WH_MODEL')
+          throw new ConnectionsError('回归要真模型：给 --model provider/model，或设 WH_MODEL')
         }
-        checkModel(model)
-        const loaded = await loadProvider(opts.provider, model)
 
         const report = await regression({
           dataRoot,
           graphsRoot: root,
           ref,
+          override: model,
+          table,
           ...(opts.jobs === undefined ? {} : { jobs: opts.jobs }),
           ...(opts.requireAll === true ? { requireAll: true } : {}),
           executor: () =>
             new AcpExecutor({
               model,
               root: process.cwd(),
-              ...(loaded === null
-                ? {}
-                : { provider: loaded.provider, providerConfig: loaded.providerConfig }),
+              ...(table.size === 0 ? {} : { providers: table }),
             }),
         })
 
@@ -524,54 +529,13 @@ async function compileChecked(file: string, root: string) {
 interface RunOptions {
   readonly data?: string
   readonly model?: string
+  /** 连接表文件；也可用 `WH_CONNECTIONS`。 */
+  readonly connections?: string
+  /** 单条目糖：按 provider 文件里的 `name` 变成一条连接。 */
   readonly provider?: string
   readonly input?: readonly string[]
   readonly yes?: boolean
   readonly json?: boolean
-}
-
-interface ProviderFile {
-  readonly name?: string
-  readonly baseURL?: string
-  readonly npm?: string
-  readonly models?: readonly string[]
-  readonly options?: Readonly<Record<string, unknown>>
-}
-
-interface ProviderSpec {
-  readonly provider: readonly string[]
-  readonly providerConfig: readonly Record<string, unknown>[]
-}
-
-/**
- * `--provider` 给的是节点自身配置里要写的 provider 块（JSON 文件）。
- * 节点用独立 `OPENCODE_CONFIG_DIR`，全局配置读不到，所以这里必须自带。
- */
-async function loadProvider(file: string | undefined, model: string): Promise<ProviderSpec | null> {
-  if (file === undefined) return null
-  const raw = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')) as ProviderFile
-  const [prefix, suffix] = model.split('/') as [string, string]
-  if (raw.name !== prefix) {
-    throw new Error(`provider 文件里的 name（${raw.name ?? '缺'}）与模型前缀 ${prefix} 不一致`)
-  }
-  if (raw.models === undefined || raw.models.length === 0) {
-    throw new Error('provider 文件必须列出 models')
-  }
-  if (!raw.models.includes(suffix)) {
-    throw new Error(`provider 文件的 models 里没有 ${suffix}`)
-  }
-  if (raw.baseURL === undefined && raw.options === undefined) {
-    throw new Error('provider 文件至少要给 baseURL 或 options')
-  }
-  return {
-    provider: [prefix, ...raw.models],
-    providerConfig: [
-      {
-        ...(raw.npm === undefined ? {} : { npm: raw.npm }),
-        options: raw.options ?? { baseURL: raw.baseURL },
-      },
-    ],
-  }
 }
 
 interface RunContext {
@@ -659,15 +623,14 @@ async function runGraph(file: string | null, opts: RunOptions, resume?: RunConte
   const runId = resume?.runId ?? newRunId()
   const cas = new Cas(casRoot(dataRoot))
   const model = opts.model ?? process.env['WH_MODEL']
-  // 全静态 join/tool 的图不开会话，model 可以缺省。
-  let provider: ProviderSpec | null = null
-  if (graph.nodes.some((item) => item.kind === 'agent')) {
-    if (model === undefined || model === '') {
-      throw new Error('图里有 agent 节点，必须给 --model provider/model，或设 WH_MODEL')
-    }
-    checkModel(model)
-    provider = await loadProvider(opts.provider, model)
-  }
+  const hasAgent = graph.nodes.some((item) => item.kind === 'agent')
+  const table = await connectionTable({
+    connections: opts.connections ?? process.env['WH_CONNECTIONS'],
+    provider: opts.provider,
+  })
+  // 全静态 join/tool 的图不开会话，模型可以缺省；有 agent 就得先解析出来。
+  const models = hasAgent ? resolveModels(graph, table, model) : new Map<NodeId, string>()
+  const fallback = models.values().next().value ?? 'unused/unused'
 
   // 池只建一次，静态节点与 spawn 子节点共用；图形值由调度器再夹到硬顶。
   const pool = new SessionPool(graph.concurrency.maxConcurrentSessions)
@@ -695,12 +658,11 @@ async function runGraph(file: string | null, opts: RunOptions, resume?: RunConte
     graphSha: pinOf(graph),
     runtime,
     executor: new AcpExecutor({
-      model: model ?? 'unused/unused',
+      model: fallback,
       root: process.cwd(),
-      ...(provider === null
-        ? {}
-        : { provider: provider.provider, providerConfig: provider.providerConfig }),
+      ...(table.size === 0 ? {} : { providers: table }),
     }),
+    models,
   })
 
   console.log(`run ${runId}  ${graph.id}@${graph.version}  data=${dataRoot}`)
@@ -738,7 +700,8 @@ program
   .description('跑一张图（文件路径、graphs/<id> 或 <id>@<N>；不给版本取最高版）')
   .option('--data <dir>', '数据根目录')
   .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
-  .option('--provider <file>', 'provider JSON 文件（name / baseURL / models），写进节点配置')
+  .option('--connections <file>', '连接表（名字 → baseURL/models）；缺省读 WH_CONNECTIONS')
+  .option('--provider <file>', '单条目糖：一个 provider JSON 当一条连接，名字取文件里的 name')
   .option(
     '--input <name=path>',
     '图入参，可重复',
@@ -754,7 +717,8 @@ program
   .description('按旧 run 的 spawn 日志重放一张图（入参需重新给）')
   .option('--data <dir>', '数据根目录')
   .option('--model <provider/model>', '执行器模型；缺省读 WH_MODEL')
-  .option('--provider <file>', 'provider JSON 文件（name / baseURL / models），写进节点配置')
+  .option('--connections <file>', '连接表（名字 → baseURL/models）；缺省读 WH_CONNECTIONS')
+  .option('--provider <file>', '单条目糖：一个 provider JSON 当一条连接，名字取文件里的 name')
   .option(
     '--input <name=path>',
     '图入参，可重复',

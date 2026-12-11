@@ -38,3 +38,19 @@ M2（ADR-0008）。顺序即依赖：没有版本寻址就谈不上继承，没�
 - 12 之后一次只合一件：版本链、diff、迁移、回归各自能单独回滚。
 - 15 的 `graph show` 与合并同批：没有 show，深合并就是黑盒，不许只合合并。
 - 回归比对只看契约，不许引入"文字必须一样"的断言；要查文字就用 fixture 的 `must_contain`，逐条写明。
+
+## M2.5 模型连接表（ADR-0009）
+
+图里只写逻辑名字，地址与 key 只在连接表里；换环境换表，图不动。
+
+22. 连接表读写：`packages/kernel/src/connections.ts`（加载、字段校验、`--provider` 单条目糖、来源合并去重）、`--connections`/`WH_CONNECTIONS`、运行期按节点解析并 fail-fast、`SchedulerOptions.models` 与动态子节点继承、执行器只写当前模型那一条 provider 块。DSL 不动，行为等价改造前
+23. DSL 字段：`node.model` / `graph.defaultModel`、规则 `model/shape|missing|not-agent`、`DIFF_KINDS.model` 与迁移对账、schema 文档重生成、`graph new` 样例
+24. fixture 记 `model` 作溯源、回归按当前绑定并记 `fixture-model-drift`、CI 改 `WH_CONNECTIONS_JSON`、`probe-net.yml` 跟表、`graph-gate-check.mjs` 加"坏连接名被拒"
+25. `_reference` 升 v3（节点带绑定）、文档收口（ADR 索引、`graph-lint`、`graph-versioning`、roadmap 勾）＋ 真机回归全绿
+
+M2.5 约束：
+
+- 名字是逻辑槽位，不是模型名：换表不改图，改节点上的名字才升版。
+- 校验分两层：lint 只验形状，连接存在性与模型可用性在运行期一次列全后拒绝。
+- 只写当前模型那一条 provider 块，别的连接的 key 不外溢。
+- 它不解决托管 runner 到不了内网，别把"多连接"写成"CI 能真跑"。

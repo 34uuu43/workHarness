@@ -6,13 +6,14 @@ import {
   BaseExecutor,
   type Capability,
   type ExecHandle,
+  type ProviderTable,
   type RunCtx,
   type RunEvent,
   type RunRequest,
 } from '@wh/contracts'
 import { fenceCapability, openFence, type Fence } from '@wh/sandbox'
 import { openSpawnBridge, type SpawnBridge } from './bridge.ts'
-import { writeAgentConfig, type PermissionTier, type ProviderConfig } from './config.ts'
+import { writeAgentConfig, type PermissionTier } from './config.ts'
 import { mcpServerEntry } from './mcp.ts'
 import { AcpSession, type PermissionPolicy } from './session.ts'
 
@@ -26,9 +27,8 @@ export interface AcpExecutorOptions {
   readonly args?: readonly string[]
   /** `provider/model`；节点可用 `req.model` 覆盖。 */
   readonly model: string
-  /** provider 名与可用模型，写进节点配置。 */
-  readonly provider?: readonly string[]
-  readonly providerConfig?: readonly ProviderConfig[]
+  /** 连接表（名字 → 连接块）；只写当前模型那一条进节点配置，其余连接的 key 不外溢。 */
+  readonly providers?: ProviderTable
   /** 额外环境变量（测试注入假 ACP 用）。 */
   readonly env?: Readonly<Record<string, string>>
   /**
@@ -111,10 +111,7 @@ export class AcpExecutor extends BaseExecutor {
       {
         dir: agentDir,
         model,
-        ...(this.options.provider === undefined ? {} : { provider: this.options.provider }),
-        ...(this.options.providerConfig === undefined
-          ? {}
-          : { fallbackProviders: this.options.providerConfig }),
+        ...(this.options.providers === undefined ? {} : { providers: this.options.providers }),
       },
       req.depth,
     )
