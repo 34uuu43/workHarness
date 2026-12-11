@@ -4,6 +4,9 @@ changes:
   - path: description
     kind: text
     reason: 说明取材已按节点分连接
+  - path: defaultModel
+    kind: model
+    reason: 图级默认对齐真实模型名，动态子节点也继承得到
   - path: nodes[0].model
     kind: model
     reason: 公开网页取材放开回合，走快的连接

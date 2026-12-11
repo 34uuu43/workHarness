@@ -84,5 +84,5 @@ C 把"换模型"和"换地址"分开：改节点上的名字是契约变更（�
 ## 7. 落地
 
 - 22–25 已按 §3.6 分四次合入：连接表与解析、字段与规则（含用 `{ removed: true }` 删继承字段）、fixture 溯源与 CI 切表、参考图与文档收口。
-- `graphs/_reference/v3.yaml` 是混用连接的现成样例（`deep/m` 与 `local/m`），迁移逐条对账；本机回归需要表里同时有这两条。
+- `graphs/_reference/v3.yaml` 是混用连接的现成样例（`deep/deepseek-v4-pro` 与 `local/deepseek-v4-pro`），迁移逐条对账；本机回归需要表里同时有这两条（可指同一端点）。
 - 托管 runner 上仍是降级告警：没装 `opencode`、也没有到内网的路由。要让回归真跑，先按 `docs/ci/README.md` 接自托管 runner 或公网端点。

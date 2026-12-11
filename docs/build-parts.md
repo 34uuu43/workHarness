@@ -46,7 +46,7 @@ M2（ADR-0008）。顺序即依赖：没有版本寻址就谈不上继承，没�
 22. ~~连接表读写：`packages/kernel/src/connections.ts`（加载、字段校验、`--provider` 单条目糖、来源合并去重）、`--connections`/`WH_CONNECTIONS`、运行期按节点解析并 fail-fast、`SchedulerOptions.models` 与动态子节点继承、执行器只写当前模型那一条 provider 块。DSL 不动，行为等价改造前~~（已完成）
 23. ~~DSL 字段：`node.model` / `graph.defaultModel`、规则 `model/shape|missing|not-agent`、`DIFF_KINDS.model` 与迁移对账、schema 文档重生成、`graph new` 样例~~（已完成，兼补 `{ removed: true }` 删字段）
 24. ~~fixture 记 `model` 作溯源、回归按当前绑定并记 `fixture-model-drift`、CI 改 `WH_CONNECTIONS_JSON`、`probe-net.yml` 跟表、`graph-gate-check.mjs` 加"坏连接名被拒"~~（已完成）
-25. ~~`_reference` 升 v3（节点带绑定）、文档收口（ADR 索引、`graph-lint`、`graph-versioning`、roadmap 勾）~~（已完成；v3 用 `deep/m` 与 `local/m` 两个连接名，本机真模型回归需表里同时有这两条、当前机器无 provider 凭据）
+25. ~~`_reference` 升 v3（节点带绑定）、文档收口（ADR 索引、`graph-lint`、`graph-versioning`、roadmap 勾）~~（已完成；v3 用 `deep/deepseek-v4-pro` 与 `local/deepseek-v4-pro` 两个连接名，本机真模型回归连跑两次全绿）
 
 M2.5 约束：
 
