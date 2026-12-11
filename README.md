@@ -85,9 +85,11 @@ pnpm harness trace <runId> <node>            # 单节点：状态事件、brief�
 pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志重放，入参要重新给；请求对不上报 replay-diverged
 
 # 队列：只投递，不执行（daemon 还没接，见 docs/adr/0010）
-pnpm harness queue add <id>@<N> --input k=v  # 入队一条，`--dedupe` 同键只留一个
+pnpm harness queue add <id>@<N> --input k=文本   # 入队一条，`--dedupe` 同键只留一个
 pnpm harness queue list [state]              # 看 pending/claimed/running/done/dead
 pnpm harness queue show <id>                 # 单条：来源、去重键、事件
+pnpm harness queue retry <id>                # 死信拉回 pending
+pnpm harness daemon [--jobs N] [--once]      # 认领队列并跑；闸门自动放行，单实例
 ```
 
 `--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。

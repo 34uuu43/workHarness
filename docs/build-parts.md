@@ -62,10 +62,10 @@ M2.5 约束：
 26. ~~ADR-0010 落文档 + 本表续写 + roadmap 口径（纯文档，草案待批）~~（已完成）
 27. ~~`trigger` 严格校验：cron 段数与时区、`at` 必须是带偏移的真实时间（已过去告警）、`watch` glob 与根、`webhook` 路径形状、`manual` 不动；坏触发在 lint 阶段红~~（已完成；`webhook` 路径跨图唯一留给 daemon 加载时判，lint 只管形状）
 28. ~~队列存储与状态机：`entries/<id>/entry.json` + 只追加 `events.jsonl`、顶层目录即状态、`seen` 去重索引与 TTL、ULID、原子 rename；`queue list/show` 与 `--once`~~（已完成；`--once` 依赖认领循环，挪到 29；本步另有 `queue add` 供手工入队，入参暂时只是文本，CAS 快照在 30）
-29. daemon 骨架：单实例锁、认领循环、`--jobs`、同图串行、闸门自动放行并把说明进通知；`run` 路径零改动
+29. ~~daemon 骨架：单实例锁、认领循环、`--jobs`、同图串行、闸门自动放行并把说明进通知；`run` 路径零改动~~（已完成；通知出口本体在 33，现在放行只写日志；`queue retry` 一并接上）
 30. 触发源：cron / at / watch 轮询与去抖 / webhook 回环 + HMAC / `run-finished` 事件；入队即把输入快照进 CAS，非法输入 `enqueue-invalid`
 31. 重试与总闸：可重试失败 `1m/5m/15m` 退避、最多 3 次、死信与 `queue retry`；条目墙钟 `budget.wallMs + 60s` 到点掐整跑
-32. 恢复与清扫：启动扫 `claimed`/`running` 记 `interrupted`、清 `tmp/`、SIGINT/SIGTERM 收尾与 30 秒强杀、孤儿进程核对
+32. 恢复与清扫：清 `tmp/`、孤儿进程与残留 staging 核对（`claimed`/`running` 记 `interrupted` 与 SIGINT/SIGTERM 收尾已在 29）
 33. 通知出口（桌面 + 一个 IM webhook，终态才发、失败不改判定）、边界用例（重复投递、时钟回拨、watch 溢出）、加速浸泡 ≥2 小时、文档与验收收口
 
 M3 约束：
