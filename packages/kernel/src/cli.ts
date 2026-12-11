@@ -6,6 +6,7 @@ import { createInterface, type Interface } from 'node:readline/promises'
 import { Command } from 'commander'
 import { stringify } from 'yaml'
 import {
+  graphId,
   MAX_NODES,
   MAX_SESSIONS_PER_RUN,
   newRunId,
@@ -38,6 +39,7 @@ import {
   versionsIn,
 } from '@wh/graph'
 import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
+import { isQueueState, newEntryId, Queue, QUEUE_STATES } from '@wh/queue'
 import {
   boardPath,
   Cas,
@@ -797,6 +799,112 @@ program
       const log = await readFile(join(dir, 'acp.log'), 'utf8').catch(() => '')
       if (log !== '')
         console.log(`\n--- acp.log（末尾）---\n${log.split('\n').slice(-200).join('\n')}`)
+    })(),
+  )
+
+const queue = program.command('queue').description('持久队列：入队与查看')
+
+/** `name=value`，只按第一个 `=` 切。 */
+const pairs = (value: string, prev: string[]): string[] => [...prev, value]
+
+function parseInputs(raw: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const item of raw) {
+    const at = item.indexOf('=')
+    if (at <= 0) throw new Error(`--input 要写成 name=value：${item}`)
+    out[item.slice(0, at)] = item.slice(at + 1)
+  }
+  return out
+}
+
+queue
+  .command('add <graph>')
+  .description('手工入队，图引用必须带版本 `<id>@<N>`')
+  .option('--data <dir>', '数据根目录')
+  .option('--slot <text>', '槽说明，仅记录')
+  .option('--input <name=value>', '文本入参，可重复', pairs, [])
+  .option('--dedupe <key>', '去重键；缺省每次都是新键')
+  .action(
+    (rawRef: string, opts: { data?: string; slot?: string; input?: string[]; dedupe?: string }) =>
+      guard(async () => {
+        const ref = parseRef(rawRef)
+        if (typeof ref === 'string') throw new Error(ref)
+        if (ref.version === undefined) throw new Error('queue add 要写版本：`<id>@<N>`')
+        const file = graphPath(resolveHome().graphs, ref.id, ref.version)
+        if (!existsSync(file)) throw new Error(`图文件不在：${file}`)
+
+        const inputs = parseInputs(opts.input ?? [])
+        const store = new Queue(dataRootOf(opts.data))
+        const result = await store.enqueue({
+          graph: { id: graphId(ref.id), version: ref.version },
+          source: 'manual',
+          dedupeKey: opts.dedupe?.trim() || `manual#${ref.id}@${ref.version}#${newEntryId()}`,
+          ...(opts.slot === undefined ? {} : { slot: opts.slot }),
+          inputs,
+        })
+        if (result.duplicate) {
+          console.log(`已在队列（${result.state ?? '未知状态'}）：${result.id}`)
+          return
+        }
+        console.log(`已入队 ${result.id}  ${ref.id}@${ref.version}`)
+      })(),
+  )
+
+queue
+  .command('list [state]')
+  .description('列出条目；可按 pending/claimed/running/done/dead 过滤')
+  .option('--data <dir>', '数据根目录')
+  .option('--json', '原始 JSON')
+  .action((rawState: string | undefined, opts: { data?: string; json?: boolean }) =>
+    guard(async () => {
+      if (rawState !== undefined && !isQueueState(rawState)) {
+        throw new Error(`状态只能是 ${QUEUE_STATES.join('/')}：${rawState}`)
+      }
+      const { entries, broken } = await new Queue(dataRootOf(opts.data)).list(rawState)
+      if (opts.json === true) {
+        for (const entry of entries) console.log(JSON.stringify(entry))
+        return
+      }
+      for (const entry of entries) {
+        const at = new Date(entry.enqueuedAt).toISOString().replace('T', ' ').slice(0, 19)
+        const slot = entry.slot === undefined ? '' : `  ${entry.slot}`
+        console.log(
+          `${entry.id}  ${at}  ${entry.graph.id}@${entry.graph.version}  ${entry.source}${slot}`,
+        )
+      }
+      if (entries.length === 0) console.log('（空）')
+      for (const id of broken) console.log(`坏条目：${id}`)
+    })(),
+  )
+
+queue
+  .command('show <id>')
+  .description('看一个条目：状态、来源、事件')
+  .option('--data <dir>', '数据根目录')
+  .option('--json', '原始 JSON')
+  .action((id: string, opts: { data?: string; json?: boolean }) =>
+    guard(async () => {
+      const file = await new Queue(dataRootOf(opts.data)).get(id)
+      if (opts.json === true) {
+        console.log(JSON.stringify(file))
+        return
+      }
+      const entry = file.entry
+      console.log(`id: ${entry.id}`)
+      console.log(`状态: ${file.state}`)
+      console.log(`图: ${entry.graph.id}@${entry.graph.version}`)
+      console.log(`来源: ${entry.source}${entry.slot === undefined ? '' : `  ${entry.slot}`}`)
+      console.log(`去重键: ${entry.dedupeKey}`)
+      console.log(`入队: ${new Date(entry.enqueuedAt).toISOString()}`)
+      for (const [name, value] of Object.entries(entry.inputs)) {
+        console.log(`入参 ${name}: ${value}`)
+      }
+      console.log('事件:')
+      for (const event of file.events) {
+        const at = new Date(event.at).toISOString().slice(11, 19)
+        const extra = [event.reason, event.runId].filter((x) => x !== undefined).join('  ')
+        console.log(`  ${at} ${event.kind}${extra === '' ? '' : `  ${extra}`}`)
+      }
     })(),
   )
 
