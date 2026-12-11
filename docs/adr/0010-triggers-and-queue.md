@@ -59,7 +59,7 @@ C 的代价是多一个常驻进程和一份 `data/queue/` 状态；换来的是
 - `claimed → running`：起 run 后写 `started` 与 `runId`。
 - `running → done | dead`：按 run 判定落目录。
 - 启动时扫 `claimed/` 与 `running/`：都记 `interrupted` 进 `dead/`（不自动续跑，`resume` 仍由人或后续重试决定），同时写 `retry` 还是 `dead` 由重试策略决定。
-- 恢复后清扫：`data/queue/tmp/` 全删；`runs/<runId>/nodes/` 里没有 `board` 终态的 staging 留给 `harness trace`，不自动删数据。
+- 恢复后清扫：`data/queue/tmp/` 全删；过期的 `seen/` 索引顺手清掉（在途条目的索引留着）；`runs/<runId>/nodes/` 里没有 `board` 终态的 staging 留给 `harness trace`，不自动删数据。
 
 ### 3.5 并发、重试、死信
 

@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { newRunId, type RunId } from '@wh/contracts'
 import { graphPath } from '@wh/graph'
 import { resolveHome } from '@wh/platform'
 import { daemonLock, Queue, tmpRoot, type QueueEntry } from '@wh/queue'
-import { Cas, casRoot, readBoard } from '@wh/runs'
+import { Cas, casRoot, readBoard, runsRoot } from '@wh/runs'
 import { dataRootOf, compileChecked, runGraph } from './execute.ts'
 import { startTriggers, type Triggers } from './triggers.ts'
 
@@ -201,12 +201,40 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
     process.on('SIGINT', stop)
     process.on('SIGTERM', stop)
 
-    // 半截 run 不悄悄续；留给 `queue retry` 或人决定。
+    // 上次强杀留下的半截物化目录与过期索引先清；在途条目另按重试策略接管。
+    await rm(tmpRoot(dataRoot), { recursive: true, force: true })
+    await mkdir(tmpRoot(dataRoot), { recursive: true })
+    const swept = await queue.sweepSeen()
+    if (swept > 0) console.log(`清掉 ${swept} 条过期去重索引`)
+
+    // 半截 run 不悄悄续（resume 仍由人决定）；崩溃按重试策略回 pending 或落死信。
+    let staging = 0
     for (const state of ['claimed', 'running'] as const) {
       for (const entry of (await queue.list(state)).entries) {
-        await queue.interrupt(entry.id, `daemon 启动接管（原 ${state}）`)
-        console.log(`接管 ${entry.id}（${state}）→ interrupted`)
+        const runId = (await queue.events(entry.id)).find(
+          (event) => event.kind === 'started',
+        )?.runId
+        if (runId !== undefined) {
+          staging += (
+            await readdir(join(runsRoot(dataRoot), runId, 'nodes')).catch(() => [] as string[])
+          ).length
+        }
+        const used = await queue.attempts(entry.id).catch(() => 0)
+        const delay = backoff[used]
+        const reason = `daemon 启动接管（原 ${state}）`
+        const to = await queue.recover(entry.id, reason, delay)
+        if (to === 'pending') {
+          console.log(
+            `接管 ${entry.id}（${state}）→ interrupted，第 ${used + 1} 次重试等 ${Math.ceil((delay ?? 0) / 1000)} 秒`,
+          )
+        } else {
+          console.log(`接管 ${entry.id}（${state}）→ interrupted，重试已用完落死信`)
+          failed = true
+        }
       }
+    }
+    if (staging > 0) {
+      console.log(`上次中断留下 ${staging} 个节点 staging，不删（harness trace 仍可看）`)
     }
 
     triggers = await startTriggers({

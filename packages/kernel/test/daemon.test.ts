@@ -1,6 +1,6 @@
-import { graphId } from '@wh/contracts'
+import { graphId, runId } from '@wh/contracts'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -164,6 +164,43 @@ describe('daemon', () => {
     expect(file.state).toBe('dead')
     expect(file.events.filter((event) => event.kind === 'retried')).toHaveLength(2)
     expect(file.events.at(-1)).toMatchObject({ kind: 'dead' })
+  })
+
+  it('启动接管记 interrupted、按退避回投并清掉 tmp', async () => {
+    root = await mkdtemp(join(tmpdir(), 'wh-daemon-'))
+    await writeGraph('retryme', joinGraph())
+    const data = join(root, 'data')
+    const queue = new Queue(data)
+    const { id } = await queue.enqueue({
+      graph: { id: graphId('retryme'), version: 1 },
+      source: 'manual',
+      dedupeKey: 'retryme#crash',
+    })
+    await queue.claim(id)
+    const deadRun = runId('crashed-run')
+    await queue.start(id, deadRun)
+    await mkdir(join(data, 'queue', 'tmp', 'junk'), { recursive: true })
+    await writeFile(join(data, 'queue', 'tmp', 'junk', 'half'), 'x', 'utf8')
+    await mkdir(join(data, 'runs', deadRun, 'nodes', 'root'), { recursive: true })
+
+    const run = cli(data, ['--once'], { WH_BACKOFF_MS: '0' })
+    expect(run.code).toBe(1)
+    expect(run.out).toContain('接管')
+    expect(run.out).toContain('节点 staging')
+
+    const file = await queue.get(id)
+    expect(file.state).toBe('dead')
+    expect(file.events.map((event) => event.kind)).toEqual([
+      'enqueued',
+      'claimed',
+      'started',
+      'interrupted',
+      'retried',
+      'claimed',
+      'started',
+      'dead',
+    ])
+    expect(await readdir(join(data, 'queue', 'tmp'))).toHaveLength(0)
   })
 
   it('不可重试的失败一次就落死信', async () => {
