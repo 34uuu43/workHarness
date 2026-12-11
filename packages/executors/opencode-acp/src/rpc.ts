@@ -26,6 +26,18 @@ export class RpcClosedError extends Error {
   }
 }
 
+/** 进程压根没能起来（`ENOENT`，没装执行器）。 */
+export class RpcSpawnError extends Error {
+  readonly code = 'rpc-spawn'
+  constructor(
+    readonly command: string,
+    readonly cause: Error,
+  ) {
+    super(`起不了 ACP 进程 ${command}：${cause.message}`)
+    this.name = 'RpcSpawnError'
+  }
+}
+
 export interface RpcOptions {
   readonly command: string
   readonly args: readonly string[]
@@ -52,7 +64,7 @@ export class Rpc {
   readonly #pending = new Map<number, Pending>()
   #nextId = 1
   #buffer = ''
-  #closed: RpcClosedError | null = null
+  #closed: RpcClosedError | RpcSpawnError | null = null
   /** `stdin.end()` 之后就不能再写了 —— 关会话与回权限应答会撞在一起。 */
   #ended = false
 
@@ -76,6 +88,14 @@ export class Rpc {
       this.#closed = error
       for (const pending of this.#pending.values()) pending.reject(error)
       this.#pending.clear()
+    })
+    // 进程没起来时只会发 `error`，不补这个监听就是 unhandled，整个 CLI 崩栈。
+    this.#child.on('error', (cause: Error) => {
+      const error = new RpcSpawnError(spec.file, cause)
+      this.#closed = error
+      for (const pending of this.#pending.values()) pending.reject(error)
+      this.#pending.clear()
+      options.log(error.message)
     })
   }
 

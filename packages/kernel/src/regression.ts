@@ -9,7 +9,7 @@ import {
   type NodeId,
   type RunId,
 } from '@wh/contracts'
-import { compileFile, graphPath, parseRef, pinOf, versionsIn } from '@wh/graph'
+import { compileFile, graphDir, graphPath, parseRef, pinOf, versionsIn } from '@wh/graph'
 import {
   Cas,
   casRoot,
@@ -122,7 +122,7 @@ export async function regression(options: RegressionOptions): Promise<Regression
   const parsed = parseRef(ref)
   if (typeof parsed === 'string') throw new Error(parsed)
 
-  const version = parsed.version ?? versionsIn(join(graphsRoot, parsed.id))[0]
+  const version = parsed.version ?? versionsIn(graphDir(graphsRoot, parsed.id))[0]
   if (version === undefined) throw new Error(`${parsed.id} 没有版本`)
   const graph = await compileFile(graphPath(graphsRoot, parsed.id, version), graphsRoot)
 

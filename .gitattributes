@@ -15,3 +15,6 @@
 # Windows 批处理必须 CRLF
 *.cmd text eol=crlf
 *.bat text eol=crlf
+
+# fixture 是按字节哈希登记的，不能被换行转换改写
+graphs/**/fixtures/** -text

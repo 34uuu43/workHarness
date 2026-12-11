@@ -27,7 +27,7 @@ M2（ADR-0008）。顺序即依赖：没有版本寻址就谈不上继承，没�
 18. ~~fixture：`fixtures record` 从真跑冻输入字节，`fixtures check` 核哈希，单节点 256 KB/24 文件上限~~（已完成；产物清单只记不比，输入边变化报 `fixture-stale`）
 19. ~~fixture：`fixtures record`（从真跑 run 拷字节）、`fixtures check`（哈希、孤儿、输入边漂移）~~（已完成，随 18 一并落地）
 20. ~~回归：`SchedulerOptions.frozen`、`regression <id>@<N>`（复用 `commitOutputs` 比对、报告、`--require-all`、`--jobs`）~~（已完成；每个 fixture 一个新 run、摘掉节点间依赖，旧产物清单只记不比，缺/坏/孤立 fixture 记提示）
-21. 参考图 v1→v2 真机验收 + `docs/graph-versioning.md` + CI 接线（`verify` 内按改动面跑、`graph-gate-check.mjs` 自证）
+21. ~~参考图 v1→v2 真机验收 + `docs/graph-versioning.md` + CI 接线（`verify` 内按改动面跑、`graph-gate-check.mjs` 自证）~~（已完成；本机真跑录 fixture 后回归全绿，`graph-regression.mjs` 按改动面跑、缺 secret 降级告警 —— 托管 runner 到不了内网，等 self-hosted 再摘告警）
 
 约束：
 

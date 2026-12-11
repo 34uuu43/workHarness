@@ -1,0 +1,9 @@
+﻿from: 1
+to: 2
+changes:
+  - path: nodes[0].contract.objective
+    kind: prompt
+    reason: 时效性差，优先最近一年的报道
+  - path: nodes[0].outputs[0].maxBytes
+    kind: output
+    reason: 要点列表变长，8 KB 不够

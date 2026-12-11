@@ -19,6 +19,7 @@
 | [docs/adr/0007-sandbox.md](docs/adr/0007-sandbox.md)                                     | I2 沙箱：job object 围栏 + NTFS 写保护，以及它**不**买什么           |
 | [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)             | opencode ACP 全部实测事实与坑（执行器据此实现）                      |
 | [docs/architecture.md](docs/architecture.md)                                             | 分层、上下文包、仓库结构、不变量、契约边界                           |
+| [docs/graph-versioning.md](docs/graph-versioning.md)                                     | 图升版手册：迁移文件、fixture、回归、CI 行为                         |
 | [docs/roadmap.md](docs/roadmap.md)                                                       | M0–M6 里程碑、验收标准、风险登记                                     |
 
 文档与代码不一致时，**以代码和测试为准**，并回来改文档。

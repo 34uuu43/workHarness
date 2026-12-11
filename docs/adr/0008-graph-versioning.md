@@ -116,10 +116,15 @@ changes:
 真模型回归**进 CI 拦合入**，但按改动面收敛：
 
 - 放在 `verify` 里（`verify (ubuntu-latest)` 是既有 required check，不加规则集也能拦住），只在 ubuntu 腿跑。
-- 先算 `origin/main...HEAD` 改到的图，逐张对最高版跑 `fixtures check` + `regression`；没改图就跳过。
+- `scripts/graph-regression.mjs` 先算 `BASE_SHA...HEAD` 改到的图，逐张跑 `fixtures check` + `regression --require-all`；没改图就跳过。checkout 用 `fetch-depth: 0`，否则 diff 不出历史。
 - 确定性部分（lint、diff、迁移对账、fixture 哈希）永远跑，不依赖 secret。
 - `scripts/graph-gate-check.mjs` 把 `graphs/` 复制到临时目录，塞一个未知字段、再删一条迁移条目，断言 lint 非零退出 —— 让"CI 拦得住"是被证明的，不是承诺。
-- 真模型步骤缺 `WH_PROVIDER_JSON` / `WH_MODEL`（fork PR、dependabot）时降级为只跑确定性部分并 `::warning::`，不红。
+- 真模型步骤只在前置齐了才跑：`WH_PROVIDER_JSON` 与 `WH_MODEL` 都在、`opencode` 执行器在、provider 的 `/models` 8 秒内可达（`scripts/graph-regression.mjs` 实测，不是推断）。任何一条不满足就只跑确定性部分并 `::warning::`，不红 —— 环境问题不能算成代码问题。
+- 进程起不来（`ENOENT`，没装执行器）在 `Rpc` 里由 `error` 监听接住，落成 `rpc-spawn` 拒绝；不补监听就是 unhandled 事件，整个 CLI 崩栈（这一版修掉）。
+
+**2026-12-10 决定：先接线、前置不齐就降级告警**，不在这一步等 runner。真机验收在本机跑（`reference@1` 真跑录 fixture → `reference@2` 回归全绿），CI 上的真模型回归等环境齐了自然生效 —— 不把"CI 会真跑"写成既成事实。
+
+实测同日 PR 上的表现：`WH_PROVIDER_JSON` 与 `WH_MODEL` **都已配好**，但 `ubuntu-latest` 没装 `opencode`，回归直接崩在 `spawn opencode ENOENT`；provider 也不可达。所以降级判据不能只看 secret，必须实测执行器与可达性 —— 三条前置就是照这次失败加的。落地后这条 PR 的 `verify (ubuntu-latest)` 从崩栈变成两条 `::warning::` + 确定性部分全绿。
 
 已知前提：**runner 必须连得到 provider**。provider 是自建实例，跑在私有网段（RFC1918），托管 runner 没有到内网的路由。**具体地址不进仓库**，只活在 secret 里。
 
