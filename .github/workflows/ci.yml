@@ -52,8 +52,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          WH_PROVIDER_JSON: ${{ secrets.WH_PROVIDER_JSON }}
-          WH_MODEL: ${{ vars.WH_MODEL }}
+          WH_CONNECTIONS_JSON: ${{ secrets.WH_CONNECTIONS_JSON }}
         run: node scripts/graph-regression.mjs
       - name: 装配冒烟
         run: pnpm exec tsx packages/kernel/src/cli.ts boot

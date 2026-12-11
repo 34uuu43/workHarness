@@ -1,10 +1,9 @@
 name: probe-net
 
-# 手工诊断：runner 能不能用**和真跑同一份** provider 配置把模型叫起来。
+# 手工诊断：runner 能不能用**和真跑同一份**连接表把模型叫起来。
 #
-# 地址不写进仓库。唯一来源是 `WH_PROVIDER_JSON`（secret，provider JSON 原文），
-# 模型名走 `WH_MODEL`（variable，`provider/model`）。JSON 形状见 docs/ci/provider.example.json
-# —— 它就是 opencode 的 provider 块，`harness run --provider` 吃的是同一份东西。
+# 地址不写进仓库。唯一来源是 `WH_CONNECTIONS_JSON`（secret，整张连接表的原文），
+# 形状见 docs/ci/connections.example.json。取表里第一条连接与它的第一个模型探。
 on:
   workflow_dispatch:
 
@@ -12,25 +11,27 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: 解析 provider 配置
+      - name: 解析连接表
         id: cfg
         env:
-          PROVIDER: ${{ secrets.WH_PROVIDER_JSON }}
-          MODEL: ${{ vars.WH_MODEL }}
+          CONNECTIONS: ${{ secrets.WH_CONNECTIONS_JSON }}
         run: |
-          if [ -z "$PROVIDER" ]; then echo "::error::没配 WH_PROVIDER_JSON secret"; exit 1; fi
-          if [ -z "$MODEL" ]; then echo "::error::没配 WH_MODEL variable（provider/model）"; exit 1; fi
-          printf '%s' "$PROVIDER" > "$RUNNER_TEMP/provider.json"
+          if [ -z "$CONNECTIONS" ]; then echo "::error::没配 WH_CONNECTIONS_JSON secret"; exit 1; fi
+          printf '%s' "$CONNECTIONS" > "$RUNNER_TEMP/connections.json"
           node -e '
             const fs = require("node:fs")
-            const p = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/provider.json", "utf8"))
-            const [prefix, suffix] = process.env.MODEL.split("/")
-            if (p.name !== prefix) { console.error("name 与模型前缀不一致：" + p.name); process.exit(1) }
-            if (!Array.isArray(p.models) || !p.models.includes(suffix)) { console.error("models 里没有 " + suffix); process.exit(1) }
-            const base = (p.options && p.options.baseURL) || p.baseURL
-            if (!base) { console.error("缺 baseURL"); process.exit(1) }
-            const key = (p.options && p.options.apiKey) || p.apiKey || ""
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, "base=" + base + "\nkey=" + key + "\nmodel=" + suffix + "\n")
+            const table = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/connections.json", "utf8"))
+            if (!table || typeof table !== "object" || Array.isArray(table)) { console.error("连接表必须是对象"); process.exit(1) }
+            const names = Object.keys(table)
+            if (names.length === 0) { console.error("连接表是空的"); process.exit(1) }
+            const name = names[0]
+            const entry = table[name] || {}
+            const models = entry.models
+            if (!Array.isArray(models) || models.length === 0) { console.error(name + " 没列 models"); process.exit(1) }
+            const base = (entry.options && entry.options.baseURL) || entry.baseURL
+            if (!base) { console.error(name + " 缺 baseURL"); process.exit(1) }
+            const key = (entry.options && entry.options.apiKey) || entry.apiKey || ""
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "base=" + base + "\nkey=" + key + "\nmodel=" + models[0] + "\nname=" + name + "\n")
           '
 
       - name: 探 provider
@@ -38,8 +39,10 @@ jobs:
           BASE: ${{ steps.cfg.outputs.base }}
           KEY: ${{ steps.cfg.outputs.key }}
           MODEL: ${{ steps.cfg.outputs.model }}
+          NAME: ${{ steps.cfg.outputs.name }}
         run: |
           echo "runner：${{ runner.os }} / ${{ runner.name }}"
+          echo "连接：$NAME"
           echo "出口 IP：$(curl -sS -m 10 https://ifconfig.me || echo 取不到)"
           host=$(echo "$BASE" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')
           port=$(echo "$BASE" | sed -E 's#^[a-z]+://[^/:]+:([0-9]+).*#\1#')

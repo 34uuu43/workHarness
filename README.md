@@ -111,8 +111,8 @@ pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志
 - vLLM / Ollama / LM Studio 是 opencode 内置 runtime，本机默认端点已固定（`127.0.0.1:8000`、`11434`、`1234`），只有跑在别的机器上才要 `baseURL`。
 - 只有一个连接时可以用 `--provider provider.json`（单条目糖，条目名取文件里的 `name`），老命令与 `probe-net.yml` 照旧。
 - 写进节点配置的只有当前模型那一条，别的连接的地址与 key 不会外溢。
-- **地址不进仓库**：本地放 `connections.json`（已 ignore）或仓库外。CI 侧会切到整张表存 `WH_CONNECTIONS_JSON`；切换前 secret 仍是单条目 `WH_PROVIDER_JSON`，别按整表去配，见 [docs/ci/README.md](docs/ci/README.md)。
-- CI 能不能连到模型，先用 `gh workflow run probe-net.yml` 现验，它会走当前 secret 真发一次 completion。
+- **地址不进仓库**：本地放 `connections.json`（已 ignore）或仓库外。CI 的 secret `WH_CONNECTIONS_JSON` 存整张表原文，图里同名条目在那边指到公网，见 [docs/ci/README.md](docs/ci/README.md)。回归不传 `--model`，跑的就是图里的绑定；fixture 记的模型只作溯源，对不上只提示。
+- CI 能不能连到模型，先用 `gh workflow run probe-net.yml` 现验，它会拿表里第一条连接真发一次 completion。
 
 节点级绑定（`node.model` / `graph.defaultModel`）：agent 节点写 `model: deep/some-model`，或图头写 `defaultModel` 给全图兜底，节点写了就盖过图头。优先级 `--model`（或 `WH_MODEL`） > `node.model` > `graph.defaultModel`。agent 节点两处都没有 lint 就红；join / tool 写了 `model` 也红。动态子节点不写模型，继承 spawn 它的父节点。
 

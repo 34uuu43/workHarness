@@ -46,6 +46,7 @@ harness fixtures check alpha@1
 - `--must-contain` 钉住 summary 里必须还在的词，是防文字退化的唯一抓手。
 - 单节点沿用 256 KB / 24 文件上限；已有 fixture 要 `--force`。
 - 录自**旧版**、拿去测**新版**；输入边变了 `fixtures check` 会报 `fixture-stale`，那就重录。
+- `fixture.yaml` 的 `from.model` 记下录制时的模型只作溯源。回归按**当前**绑定跑，对不上只打 `fixture-model-drift` 提示，不拦。
 
 ## 跑回归
 
@@ -57,16 +58,17 @@ harness regression alpha@2 --require-all
 
 - 旧产物清单只作记录、不参与判定 —— v2 删掉的旧产物不会算错。
 - 缺 fixture、指向已删节点的 fixture、字节坏掉跳过的，都只进提示；`--require-all` 把缺 fixture 抬成失败，合并前该用。
+- 模型换了也照跑当前绑定，只在 fixture 的录制模型对不上时提一句 `fixture-model-drift`。
 - 跑完看 `harness board <runId>`，summary 原文在 `out/`。
 
 ## CI 会做什么
 
 `verify (ubuntu-latest)` 里有两步：
 
-- `scripts/graph-gate-check.mjs` 每次都跑：复制 `graphs/`，塞未知字段、删一条迁移条目，断言 `graph lint` 两次都红 —— 证明护栏没被写松。
+- `scripts/graph-gate-check.mjs` 每次都跑：复制 `graphs/`，塞未知字段、删一条迁移条目、写坏模型名，断言 `graph lint` 三次都红 —— 证明护栏没被写松。
 - `scripts/graph-regression.mjs` 按 `BASE_SHA...HEAD` 找出改到的图，逐张 `fixtures check` + `regression --require-all`；没改图就跳过。改图的 PR 保底跑确定性校验。
 
-真模型部分要三道前置齐了才跑：`WH_PROVIDER_JSON`、`WH_MODEL` 都在，`opencode` 执行器在 `PATH` 上，provider 的 `/models` 8 秒内可达。缺一条就只跑确定性部分并 `::warning::`，不红 —— 托管 runner 连不到内网、也没装执行器，环境问题不该算成代码问题。所以**现在 PR 上的回归会降级**，看告警里写的缺哪一条；等 `self-hosted` runner（连内网、装好了 opencode）落地，三条自然满足，不必改脚本。
+真模型部分要三道前置齐了才跑：`WH_CONNECTIONS_JSON`（整张连接表，含 key）、`opencode` 执行器在 `PATH` 上、表里第一个端点的 `/models` 8 秒内可达。缺一条就只跑确定性部分并 `::warning::`，不红 —— 托管 runner 连不到内网、也没装执行器，环境问题不该算成代码问题。所以**现在 PR 上的回归会降级**，看告警里写的缺哪一条；等 `self-hosted` runner（连内网、装好了 opencode）落地，三条自然满足，不必改脚本。
 
 ## 已知洞
 

@@ -104,9 +104,9 @@ harness fixtures check                                   # 全量确定性核对
 harness fixtures check alpha@2                           # 只查某版
 ```
 
-`fixture.yaml` 记 `from`（run / 节点 / 版本 / 图哈希）、输入边、产物清单与可选 `must_contain`。`record` 只收静态节点（运行期 spawn 的 id 每次都变），单节点沿用 256 KB / 24 文件上限，已存在要 `--force`。
+`fixture.yaml` 记 `from`（run / 节点 / 版本 / 图哈希 / 录制时的模型）、输入边、产物清单与可选 `must_contain`。`record` 只收静态节点（运行期 spawn 的 id 每次都变），单节点沿用 256 KB / 24 文件上限，已存在要 `--force`。
 
-`check` 只做不需要模型的活：inbox 字节与 `pack.json` 对账、节点是否还在目标版、输入边是否与目标版一致、summary 是否还在且含关键词。码：`fixture-bad`（登记表或字节坏了）、`fixture-must-contain`、`fixture-stale`（输入变了，warn）、`fixture-orphan`（节点没了，warn）。有 error 退出码 1。
+`check` 只做不需要模型的活：inbox 字节与 `pack.json` 对账、节点是否还在目标版、输入边是否与目标版一致、summary 是否还在且含关键词。码：`fixture-bad`（登记表或字节坏了）、`fixture-must-contain`、`fixture-stale`（输入变了，warn）、`fixture-orphan`（节点没了，warn）。有 error 退出码 1。`from.model` 只作溯源，`check` 不比。
 
 产物清单只作记录，**不参与判定**：回归跑的是新契约，拿旧清单比会把"故意改了 `maxBytes`"也算成错。
 
@@ -121,7 +121,7 @@ harness regression alpha@2 --require-all --jobs 1 --json     # 缺 fixture 也�
 
 `model` 缺省按节点绑定（`node.model` → `graph.defaultModel`），`--model` / `WH_MODEL` 可压过全图；连接用 `--connections` 或 `WH_CONNECTIONS`（`--provider` 是单条目糖），与 `harness run` 同一套解析。回归要真模型，不像 `check` 那样离线。
 
-缺 fixture（`fixture-missing`）、指着已删节点（`fixture-orphan`）、字节坏掉跳过（`fixture-bad`）都只进 `notes` 告警，不拦；`--require-all` 把缺 fixture 抬成失败。`--jobs` 默认 2，只影响回归自己的池。
+缺 fixture（`fixture-missing`）、指着已删节点（`fixture-orphan`）、字节坏掉跳过（`fixture-bad`）、fixture 是别的模型录的（`fixture-model-drift`）都只进 `notes` 告警，不拦；`--require-all` 把缺 fixture 抬成失败。`--jobs` 默认 2，只影响回归自己的池。
 
 ## 字段表就是规则源
 

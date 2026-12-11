@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * 自证「CI 拦得住」：拿 `graphs/` 的副本做两处坏改动，断言 `graph lint` 变红。
+ * 自证「CI 拦得住」：拿 `graphs/` 的副本做三处坏改动，断言 `graph lint` 变红。
  *
- * 只证两条最容易被写松的：未知字段要拒、迁移条目少一条要拒。
+ * 只证三条最容易被写松的：未知字段要拒、迁移条目少一条要拒、坏模型名要拒。
  * 副本跑，原树不动。任何一条没红就退出 1 —— 让"拦得住"是被证明的，不是承诺。
  */
 import { spawnSync } from 'node:child_process'
@@ -56,6 +56,18 @@ try {
   else if (!/migration\/coverage/.test(`${missing.stdout}${missing.stderr}`))
     fail('红了但不是 coverage 规则')
   else console.log('✓ 漏写迁移条目被拒')
+
+  // 3. 坏模型名：连接名以空格开头的样子
+  await writeFile(migration, text, 'utf8')
+  await writeFile(
+    target,
+    original.replace('executor: opencode-acp', 'executor: opencode-acp\n    model: Bad Name/m'),
+    'utf8',
+  )
+  const model = lint(join(root, 'graphs'))
+  if (model.status === 0) fail('写了坏连接名还是绿的')
+  else if (!/model\/shape/.test(`${model.stdout}${model.stderr}`)) fail('红了但不是模型形状规则')
+  else console.log('✓ 坏模型名被拒')
 } finally {
   await rm(root, { recursive: true, force: true })
 }

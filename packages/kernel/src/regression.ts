@@ -34,7 +34,7 @@ export interface NodeReport {
 }
 
 export interface RegressionNote {
-  readonly code: 'fixture-missing' | 'fixture-orphan' | 'fixture-bad'
+  readonly code: 'fixture-missing' | 'fixture-orphan' | 'fixture-bad' | 'fixture-model-drift'
   readonly node: NodeId
   readonly reason: string
 }
@@ -66,6 +66,8 @@ export interface RegressionOptions {
 interface LoadedFixture {
   readonly node: Node
   readonly pack: ContextPack
+  /** fixture 里记的录制时模型，只作溯源。 */
+  readonly recordedModel?: string
 }
 
 const isFixtureDir = (name: string): boolean => !name.includes('/')
@@ -103,7 +105,12 @@ async function plan(
         const blob = await cas.put(bytes)
         if (blob.sha256 !== entry.sha256) throw new Error(`inbox/${entry.as} 哈希与登记表不符`)
       }
-      loaded.push({ node: target, pack: fixture })
+      const recorded = (await readFixture(join(dir, 'fixture.yaml')).catch(() => null))?.from.model
+      loaded.push({
+        node: target,
+        pack: fixture,
+        ...(recorded === undefined ? {} : { recordedModel: recorded }),
+      })
     } catch (error) {
       notes.push({ code: 'fixture-bad', node, reason: (error as Error).message })
     }
@@ -154,6 +161,17 @@ export async function regression(options: RegressionOptions): Promise<Regression
   )
   // 先解析模型：连接不对就在建 run 目录之前炸掉。
   const models = resolveModels(runGraph, options.table ?? new Map(), options.override)
+  // 模型改了不算错：回归本来就该跑当前绑定，只留一条提示说明 fixture 是旧模型录的。
+  for (const item of loaded) {
+    const used = models.get(item.node.id)
+    if (item.recordedModel !== undefined && used !== undefined && item.recordedModel !== used) {
+      notes.push({
+        code: 'fixture-model-drift',
+        node: item.node.id,
+        reason: `fixture 录自 ${item.recordedModel}，这次跑 ${used}`,
+      })
+    }
+  }
   await mkdir(runDir(dataRoot, runId), { recursive: true })
   const pool = new SessionPool(
     options.jobs !== undefined && Number.isInteger(options.jobs) && options.jobs > 0

@@ -71,7 +71,7 @@
 
 - [x] 连接表：`--connections`/`WH_CONNECTIONS`、字段校验、`--provider` 单条目糖、按节点解析并在跑之前一次列全拒绝
 - [x] `node.model` / `graph.defaultModel` 与规则 `model/shape|missing|not-agent`，`DIFF_KINDS.model` 进迁移对账
-- [ ] fixture 记绑定作溯源、回归按当前绑定并记 `fixture-model-drift`，CI 改 `WH_CONNECTIONS_JSON`
+- [x] fixture 记绑定作溯源、回归按当前绑定并记 `fixture-model-drift`，CI 改 `WH_CONNECTIONS_JSON`
 - **验收**：`_reference` 升 v3，两个节点用不同连接名且迁移逐条对账；本机回归全绿；坏连接名在跑之前被拒且不建 run 目录；节点配置里只出现自己那个连接的地址。<br>**已知前提**：它不解决托管 runner 到不了内网 —— CI 要真跑，`deep` 得指公网端点或隧道，runner 还得装 `opencode`。**已知洞**：换模型的语义退化挡不住；连接表本身没有版本与 review 通道。
 
 ## M3 自动化（无人值守）
