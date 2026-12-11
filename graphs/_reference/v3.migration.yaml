@@ -1,0 +1,12 @@
+from: 2
+to: 3
+changes:
+  - path: description
+    kind: text
+    reason: 说明取材已按节点分连接
+  - path: nodes[0].model
+    kind: model
+    reason: 公开网页取材放开回合，走快的连接
+  - path: nodes[1].model
+    kind: model
+    reason: 仓库文档长文本不外发，走本地连接
