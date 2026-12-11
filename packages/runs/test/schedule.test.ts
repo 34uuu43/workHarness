@@ -50,6 +50,7 @@ const graph = (nodes: readonly Node[], over: Partial<GraphDef> = {}): GraphDef =
   id: graphId('g'),
   version: 1,
   schemaVersion: 1,
+  defaultModel: 'deep/m',
   title: '测试图',
   trigger: { kind: 'manual' },
   concurrency: { maxConcurrentSessions: 4, sharedLevel: 'serial' },

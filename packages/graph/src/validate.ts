@@ -9,13 +9,25 @@ import { schema } from './rules/schema.ts'
 import { version } from './rules/version.ts'
 import { migration } from './rules/migration.ts'
 import { structure } from './rules/structure.ts'
+import { model } from './rules/model.ts'
 import { contract } from './rules/contract.ts'
 import { edges } from './rules/edges.ts'
 import { pack } from './rules/pack.ts'
 import { text } from './rules/text.ts'
 
 /** 顺序即优先级：形状不对，后面全是噪音。 */
-const RULES = [unknownFields, schema, version, migration, structure, contract, edges, pack, text]
+const RULES = [
+  unknownFields,
+  schema,
+  version,
+  migration,
+  structure,
+  model,
+  contract,
+  edges,
+  pack,
+  text,
+]
 
 export class GraphInvalidError extends Error {
   readonly code = 'graph-invalid'

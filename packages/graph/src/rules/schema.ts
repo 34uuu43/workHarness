@@ -14,6 +14,7 @@ const TYPE_TEXT: Readonly<Record<string, string>> = {
   slug: 'slug（小写字母数字与 ._-）',
   text: '字符串',
   string: '字符串',
+  model: '`<连接名>/<模型>` 字符串',
   'positive-int': '正整数',
   'non-negative-int': '≥0 的整数',
   boolean: '布尔值',
@@ -29,6 +30,7 @@ function typeOk(kind: FieldSpec['kind'], value: unknown): boolean {
       return isSlug(value)
     case 'text':
     case 'string':
+    case 'model':
     case 'capability':
       return typeof value === 'string'
     case 'out-path':
@@ -48,6 +50,9 @@ function typeOk(kind: FieldSpec['kind'], value: unknown): boolean {
   }
 }
 
+/** `{ removed: true }` 是删继承字段的占位，类型检查放行，形状归 version/removed 管。 */
+const isRemoved = (value: unknown): boolean => asRecord(value)?.['removed'] === true
+
 /** `when` 不成立时该字段没有意义，跳过内容检查（只查类型）。 */
 function active(spec: FieldSpec, holder: Record<string, unknown>): boolean {
   if (spec.when === undefined) return true
@@ -63,6 +68,7 @@ function walk(
   for (const spec of specs) {
     const value = holder[spec.name]
     if (value === undefined) continue
+    if (isRemoved(value)) continue
     const path = [...base, spec.name]
 
     if (!typeOk(spec.kind, value)) {

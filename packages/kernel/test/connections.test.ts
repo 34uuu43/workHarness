@@ -131,26 +131,26 @@ describe('按节点解析模型', () => {
       .then(() => resolveModels(target, table, 'nope/a'))
       .catch((item: unknown) => item)
     expect(error).toBeInstanceOf(ConnectionsError)
-    expect((error as Error).message).toMatch(/one：连接表里没有 nope/)
-    expect((error as Error).message).toMatch(/two：连接表里没有 nope/)
+    expect((error as Error).message).toMatch(/model\/connection：one/)
+    expect((error as Error).message).toMatch(/model\/connection：two/)
   })
 
   it('连接没提供这个模型就拒', async () => {
     const table = new Map([['deep', { baseURL: 'http://x', models: ['a'] }]])
-    expect(() => resolveModels(graph([node('one')]), table, 'deep/b')).toThrow('没提供模型 b')
+    expect(() => resolveModels(graph([node('one')]), table, 'deep/b')).toThrow(
+      'model/not-offered：one',
+    )
   })
 
   it('没给模型就拒，host 节点不算', async () => {
     const table = new Map([['deep', { baseURL: 'http://x', models: ['a'] }]])
     expect(() =>
       resolveModels(graph([node('one'), node('join', { kind: 'join' })]), table, ''),
-    ).toThrow('one：没绑定模型')
+    ).toThrow('model/missing：one 没绑定模型')
   })
 
   it('模型形状不对就拒', async () => {
-    expect(() => resolveModels(graph([node('one')]), new Map(), 'deep')).toThrow(
-      '必须是 provider/model',
-    )
+    expect(() => resolveModels(graph([node('one')]), new Map(), 'deep')).toThrow('model/shape：one')
   })
 
   it('齐了就把每个 agent 节点都放进表里', () => {
@@ -164,5 +164,34 @@ describe('按节点解析模型', () => {
       [nodeId('one'), 'deep/a'],
       [nodeId('two'), 'deep/a'],
     ])
+  })
+
+  it('没给 --model 时按节点绑定，节点没有再落图级默认', () => {
+    const table = new Map([
+      ['deep', { baseURL: 'http://x', models: ['a', 'b'] }],
+      ['fast', { baseURL: 'http://y', models: ['cheap'] }],
+    ])
+    const models = resolveModels(
+      { ...graph([node('one', { model: 'fast/cheap' }), node('two')]), defaultModel: 'deep/a' },
+      table,
+      undefined,
+    )
+    expect([...models.entries()]).toEqual([
+      [nodeId('one'), 'fast/cheap'],
+      [nodeId('two'), 'deep/a'],
+    ])
+  })
+
+  it('--model 压过节点与图级绑定', () => {
+    const table = new Map([
+      ['deep', { baseURL: 'http://x', models: ['a'] }],
+      ['fast', { baseURL: 'http://y', models: ['cheap'] }],
+    ])
+    const models = resolveModels(
+      { ...graph([node('one', { model: 'fast/cheap' })]), defaultModel: 'fast/cheap' },
+      table,
+      'deep/a',
+    )
+    expect(models.get(nodeId('one'))).toBe('deep/a')
   })
 })

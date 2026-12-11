@@ -14,6 +14,7 @@ export type DiffKind =
   | 'gate'
   | 'retry'
   | 'executor'
+  | 'model'
   | 'kind-change'
   | 'text'
   | 'trigger'
@@ -36,6 +37,7 @@ export const DIFF_KINDS: ReadonlySet<DiffKind> = new Set<DiffKind>([
   'gate',
   'retry',
   'executor',
+  'model',
   'kind-change',
   'text',
   'trigger',
@@ -63,6 +65,7 @@ const GRAPH_KIND: Readonly<Record<string, DiffKind>> = {
   onFailure: 'meta',
   title: 'text',
   description: 'text',
+  defaultModel: 'model',
 }
 
 const NODE_KIND: Readonly<Record<string, DiffKind>> = {
@@ -74,6 +77,7 @@ const NODE_KIND: Readonly<Record<string, DiffKind>> = {
   gate: 'gate',
   retry: 'retry',
   executor: 'executor',
+  model: 'model',
   kind: 'kind-change',
 }
 

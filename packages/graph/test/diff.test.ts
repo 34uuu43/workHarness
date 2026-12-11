@@ -19,6 +19,7 @@ const graph = (extra: Record<string, unknown> = {}): GraphDef =>
     id: 'demo',
     version: 1,
     schemaVersion: 1,
+    defaultModel: 'deep/m',
     title: '标题',
     trigger: { kind: 'manual' },
     concurrency: { maxConcurrentSessions: 1, sharedLevel: 'serial' },
@@ -53,6 +54,18 @@ describe('三层 diff', () => {
 
     const gone = diffGraphs(graph(), graph({ nodes: [] }))
     expect(gone).toMatchObject([{ layer: 'node', kind: 'node-remove', node: 'root' }])
+  })
+
+  it('模型改动归 model，图级与节点级都算', () => {
+    const nodeModel = diffGraphs(
+      graph(),
+      graph({ nodes: [{ ...node('root'), model: 'fast/cheap' }] }),
+    )
+    expect(nodeModel).toMatchObject([
+      { layer: 'field', path: 'nodes[0].model', kind: 'model', node: 'root' },
+    ])
+    const graphModel = diffGraphs(graph(), graph({ defaultModel: 'fast/cheap' }))
+    expect(graphModel).toMatchObject([{ layer: 'graph', path: 'defaultModel', kind: 'model' }])
   })
 
   it('节点内字段按类别取名，路径带下标', () => {

@@ -121,6 +121,28 @@ describe('迁移文件对账', () => {
     expect(codes(text, file)).toContain('migration-bad')
   })
 
+  it('模型绑定改动归 model，两处都要写条目', async () => {
+    const parent = await put(root, 'bound', 1, GRAPH('bound', 1))
+    const text = `extends: bound@1#${await pinOfFile(parent)}\n${GRAPH('bound', 2)
+      .replace('executor: opencode-acp', 'executor: opencode-acp\n    model: fast/cheap')
+      .replace('defaultModel: deep/m', 'defaultModel: deep/other')
+      .replace('标题 bound v2', '标题 bound v1')}`
+    const file = await put(root, 'bound', 2, text, 'from: 1\nto: 2\nchanges: []\n')
+
+    const uncovered = lint(text, file, { graphsRoot: root })
+      .findings.filter((f) => f.code === 'migration-uncovered')
+      .map((f) => f.path)
+      .sort()
+    expect(uncovered).toEqual(['defaultModel', 'nodes[0].model'])
+
+    const good =
+      'from: 1\nto: 2\nchanges:\n' +
+      '  - path: defaultModel\n    kind: model\n    reason: 换默认档\n' +
+      '  - path: nodes[0].model\n    kind: model\n    reason: 这个节点要更快\n'
+    const filled = await put(root, 'bound', 2, text, good)
+    expect(codes(text, filled).filter((code) => code.startsWith('migration-'))).toEqual([])
+  })
+
   it('删节点要用 node-remove 单独一条', async () => {
     const childText = `extends: cut@1#${pinOf(loadGraph(GRAPH('cut', 1), 'x').raw)}\n${GRAPH(
       'cut',

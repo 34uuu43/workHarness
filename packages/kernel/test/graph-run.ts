@@ -9,6 +9,7 @@ export const GRAPH = (id: string, version: number, extra = '', nodeExtra = ''): 
 id: ${id}
 version: ${version}
 schemaVersion: 1
+defaultModel: deep/m
 title: 演示
 trigger:
   kind: manual

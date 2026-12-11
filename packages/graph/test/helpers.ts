@@ -11,6 +11,7 @@ export const GRAPH = (id: string, version: number, extra = ''): string => `
 id: ${id}
 version: ${version}
 schemaVersion: 1
+defaultModel: deep/m
 title: 标题 ${id} v${version}
 trigger:
   kind: manual

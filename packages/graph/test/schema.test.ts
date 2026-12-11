@@ -13,6 +13,7 @@ const BASE = `
 id: schema-bench
 version: 1
 schemaVersion: 1
+defaultModel: deep/m
 title: schema 覆盖率基准
 description: 只给测试用
 trigger:
@@ -293,6 +294,7 @@ describe('类型由 schema/type 兜住', () => {
     slug: 42,
     text: 42,
     string: 42,
+    model: 42,
     'positive-int': 'x',
     'non-negative-int': 'x',
     boolean: 'x',

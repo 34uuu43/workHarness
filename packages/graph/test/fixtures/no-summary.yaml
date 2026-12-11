@@ -1,6 +1,7 @@
 id: broken
 version: 1
 schemaVersion: 1
+defaultModel: deep/m
 title: 没有摘要
 trigger: { kind: manual }
 concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }

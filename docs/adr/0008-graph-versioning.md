@@ -54,11 +54,12 @@ C 的代价是"看一份 v2 看不出全貌"，所以 `graph show`（打印编�
 | 节点内映射字段       | 按 key 深合并（`contract` 就是映射，逐字段独立）           |
 | 数组（`outputs` 等） | **整体替换**，不拼接、不按下标合并                         |
 | 节点删除             | `nodes: [{ id: docs, removed: true }]`，该节点免契约       |
+| 字段删除             | `field: { removed: true }`，只认这一个键，别的键算形状错   |
 
-- `removed: true` 只能出现在 `extends` 存在时；为真时只校验 `id`。
+- `removed: true` 只能出现在 `extends` 存在时；为真时只校验 `id`。删父版没有的节点或字段会报 `removed-unknown`，删不掉的 `removed` 不会留在编译产物里。
 - 合并后把**全部** lint 规则在合成图上重跑（`needs` 指向被删父节点、深度、环、包大小都会重算），findings 的 `file:line:column` 指回**原文件原位置**：合并要带溯源表，不能只留合成文档的位置。
 - `kind` 允许改，但迁移条目的 `kind` 字段要写 `kind-change`，让审阅者看见。
-- 编译产物丢掉 `removed` 节点；`extends` 原样保留（审计用）。
+- 编译产物丢掉 `removed` 节点与 `removed` 字段；`extends` 原样保留（审计用）。
 
 ### 3.4 迁移文件
 

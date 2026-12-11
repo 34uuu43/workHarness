@@ -46,7 +46,7 @@ C 把"换模型"和"换地址"分开：改节点上的名字是契约变更（�
 - **运行期 fail-fast**：所有 agent 节点先统一解析，连接不存在（`model/connection`）、连接没提供该模型（`model/not-offered`）一次列全，退出 1，连 run 目录都不建。
 - 写进节点配置的只有**当前模型那一条** provider 块，别的连接的地址与 key 不外溢到该节点的 `opencode.json`。
 
-第 22 步先落解析本身（`ConnectionsError` 聚合两条消息），规则码与 lint 规则随第 23 步接上 DSL 时补齐。
+运行期报错逐条带码：`model/missing`、`model/shape`、`model/connection`、`model/not-offered`，仍需一次列全、退出 1、不建 run 目录。lint 的码与运行期的码同词，便于搜。
 
 ### 3.4 版本语义
 

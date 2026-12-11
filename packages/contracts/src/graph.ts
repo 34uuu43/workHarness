@@ -116,6 +116,8 @@ export interface Node {
   readonly retry?: { readonly max: number; readonly backoff: 'fixed' | 'exp' }
   /** agent 节点必填。 */
   readonly executor?: string
+  /** 这一跑用哪条连接与模型：`<连接名>/<模型>`；缺省看 `graph.defaultModel`。 */
+  readonly model?: string
   readonly requires?: readonly Capability[]
   /** tool 节点必填。 */
   readonly tool?: string
@@ -136,6 +138,8 @@ export interface GraphDef {
   readonly schemaVersion: 1
   readonly title: string
   readonly description?: string
+  /** 全图默认模型 `<连接名>/<模型>`；节点可用 `model` 覆写。 */
+  readonly defaultModel?: string
   readonly trigger: Trigger
   readonly concurrency: ConcurrencyPolicy
   readonly inputs?: readonly GraphInputSpec[]

@@ -2,6 +2,7 @@
 id: gate-check
 version: 1
 schemaVersion: 1
+defaultModel: deep/m
 title: 闸门中断与恢复
 trigger: { kind: manual }
 concurrency: { maxConcurrentSessions: 2, sharedLevel: serial }
