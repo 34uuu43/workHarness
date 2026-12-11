@@ -39,6 +39,8 @@
 
 error 阻塞合入；warn 只打印。
 
+`trigger` 目前**只校验形状、不执行**：写 cron 也不会自己跑，要等 daemon（M3，见 [ADR-0010](adr/0010-triggers-and-queue.md)）落地；在那之前一律用 `harness run`。
+
 ## 用法
 
 ```bash

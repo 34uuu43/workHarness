@@ -76,11 +76,13 @@
 
 ## M3 自动化（无人值守）
 
-- [ ] triggers：cron / at / watch / webhook / 内部事件
-- [ ] 持久队列：去重、并发上限、退避重试、死信
+方案见 [ADR-0010](adr/0010-triggers-and-queue.md)，分步见 `docs/build-parts.md` 26–33。触发源只投递，队列在 `data/queue/`，执行仍只有 `harness run` 一条路径。
+
+- [ ] triggers：cron / at / watch / webhook / 内部事件，入队即快照输入
+- [ ] 持久队列：去重、并发上限、退避重试、死信、`queue retry`
 - [ ] 预算强制 kill；泄漏检测（孤儿 staging / 进程）
 - [ ] 通知出口（先桌面 + 一个 IM webhook）
-- **验收**：挂 7 天按计划触发，无孤儿进程、无 staging 泄漏；断网与断电重启后队列自恢复。
+- **验收**（轻量，2026-12-11 与使用者确认）：机器常开、不验断电；加速浸泡 ≥2 小时（cron 每分钟）+ 手工 `kill -9` 重启接管，`running` 全落 `interrupted`、`pending` 跑完、无孤儿进程与 staging；同幂等键连发只建一个 run；错签名与超窗签名各拒一次；10 秒预算图被掐且不重试。<br>**未验**：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知。**已知洞**：去重只在 TTL 内收敛，崩溃边界可能重复投递；`watch` 是轮询，大目录有固定成本；队列没有自动压缩。
 
 ## M4 插件与 skill
 
