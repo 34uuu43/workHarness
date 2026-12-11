@@ -15,11 +15,11 @@
 | `defaultModel` | model | 否 |  | model/shape | 全图默认模型 `<连接名>/<模型>`；agent 节点可用 model 覆写 |
 | `trigger` | object | 是 |  | structure/required | 怎么启动：manual / cron / at / watch / webhook |
 | `trigger.kind` | string | 是 | manual / cron / at / watch / webhook | structure/trigger | 触发方式 |
-| `trigger.cron` | string | 是 |  | structure/trigger | cron 表达式（kind: cron 时必填） |
-| `trigger.at` | string | 是 |  | structure/trigger | 一次性时间点（kind: at 时必填） |
-| `trigger.glob` | string | 是 |  | structure/trigger | 监视的 glob（kind: watch 时必填） |
-| `trigger.path` | string | 是 |  | structure/trigger | webhook 路径（kind: webhook 时必填） |
-| `trigger.tz` | string | 否 |  | 透传（时区至今只有 cron 用得上，运行期未接） | 时区 |
+| `trigger.cron` | string | 是 |  | trigger/cron | cron 表达式（kind: cron 时必填） |
+| `trigger.at` | string | 是 |  | trigger/at | 一次性时间点（kind: at 时必填） |
+| `trigger.glob` | string | 是 |  | trigger/glob | 监视的 glob（kind: watch 时必填） |
+| `trigger.path` | string | 是 |  | trigger/path | webhook 路径（kind: webhook 时必填） |
+| `trigger.tz` | string | 否 |  | trigger/tz | cron 的时区，IANA 名；缺省本机时区 |
 | `concurrency` | object | 是 |  | structure/required | 并发策略 |
 | `concurrency.maxConcurrentSessions` | positive-int | 是 |  | structure/concurrency | 同时在跑的会话数，硬顶 16；只有 agent 节点占会话 |
 | `concurrency.sharedLevel` | string | 是 | serial / parallel | structure/concurrency | 同层 share 节点是否可并行 |

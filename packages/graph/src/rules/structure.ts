@@ -95,22 +95,7 @@ function header(ctx: Ctx): void {
         [...TRIGGER_KINDS].join('、'),
       )
     } else {
-      const required: Record<string, string> = {
-        cron: 'cron',
-        at: 'at',
-        watch: 'glob',
-        webhook: 'path',
-      }
-      const field = required[kind]
-      if (field !== undefined && asString(trigger[field]) === undefined) {
-        ctx.report(
-          'structure/trigger',
-          'error',
-          'empty-trigger',
-          ['trigger', kind],
-          `触发 ${kind} 必须带 \`${field}\``,
-        )
-      }
+      // 必填字段与取值由 `trigger` 规则管，这里只判 kind 本身。
     }
   }
 
