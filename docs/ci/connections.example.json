@@ -1,0 +1,12 @@
+{
+  "deep": {
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "http://<内网地址>:<端口>/v1",
+    "models": ["<模型名>"]
+  },
+  "fast": {
+    "npm": "@ai-sdk/openai-compatible",
+    "baseURL": "https://<公网端点>/v1",
+    "models": ["<模型名>"]
+  }
+}

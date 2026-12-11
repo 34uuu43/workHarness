@@ -17,6 +17,8 @@
 | [docs/adr/0005-executor-contract.md](docs/adr/0005-executor-contract.md)                 | 执行器能力契约、配置注入与按深度的权限档                             |
 | [docs/adr/0006-runtime-spawn.md](docs/adr/0006-runtime-spawn.md)                         | 动态图：`wh_spawn`、id 规则、五道闸、回放对账                        |
 | [docs/adr/0007-sandbox.md](docs/adr/0007-sandbox.md)                                     | I2 沙箱：job object 围栏 + NTFS 写保护，以及它**不**买什么           |
+| [docs/adr/0008-graph-versioning.md](docs/adr/0008-graph-versioning.md)                   | 图版本、迁移文件、fixture 重放与 CI 拦截                             |
+| [docs/adr/0009-model-connections.md](docs/adr/0009-model-connections.md)                 | 模型连接表与按节点绑定：名字是逻辑槽位，地址只在表里                 |
 | [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)             | opencode ACP 全部实测事实与坑（执行器据此实现）                      |
 | [docs/architecture.md](docs/architecture.md)                                             | 分层、上下文包、仓库结构、不变量、契约边界                           |
 | [docs/graph-versioning.md](docs/graph-versioning.md)                                     | 图升版手册：迁移文件、fixture、回归、CI 行为                         |
@@ -65,13 +67,13 @@ skills/ plugins/      # 一等公民扩展件
 ```bash
 pnpm harness graph lint                      # 静态检查（error 阻塞）
 
-# --provider：{ name, baseURL, models } 的 JSON，写进节点配置
+# --connections：连接表（名字 → baseURL/models），地址与 key 只放这里
 # --input：图入参，可重复，落 CAS
 # --yes：人工闸门自动放行（TTY 里不写就会问人）
 # graphs/_reference/v1.yaml 是静态四节点样例；graphs/spawn/v1.yaml 是父节点运行期开子节点的样例
 pnpm harness run graphs/_reference/v1.yaml \
-  --model my_provider/some-model \
-  --provider provider.json \
+  --model deep/some-model \
+  --connections connections.json \
   --input topic=topic.txt \
   --yes
 
@@ -86,21 +88,32 @@ pnpm harness resume <runId> ...              # 追加回原 run 按 spawn 日志
 
 ### 接模型
 
-只有一种形式：**provider JSON**。它就是 opencode 自己的 provider 块，`--provider` 把它原样写进节点的 `opencode.json`，所以模型名必须写成 `provider/model` 且与文件里的 `name`/`models` 对得上。
+模型连接写在一张**连接表**里：一个 JSON、一个文件多条，条目名是你起的逻辑名字（`deep`、`fast`）。图里只写名字，地址与 key 只活在表里 —— 换环境就换表，图一个字不用改。
 
 ```json
 {
-  "name": "my_provider",
-  "baseURL": "http://<内网地址>:<端口>/v1",
-  "npm": "@ai-sdk/openai-compatible",
-  "models": ["<模型名>"]
+  "deep": {
+    "baseURL": "http://<内网地址>:<端口>/v1",
+    "npm": "@ai-sdk/openai-compatible",
+    "models": ["<模型名>"]
+  },
+  "fast": {
+    "baseURL": "https://<公网端点>/v1",
+    "npm": "@ai-sdk/openai-compatible",
+    "models": ["<模型名>"]
+  }
 }
 ```
 
-- 抄 `docs/ci/provider.example.json`，需要鉴权就加 `"options": { "apiKey": "{env:WH_API_KEY}" }`。
+- `--connections <file>` 或 `WH_CONNECTIONS=<路径>` 给表；模型写 `名字/模型`，前缀必须是表里的条目名，后缀必须在该条目的 `models` 里，否则跑之前就被拒，并一次列全所有坏节点。
+- 抄 `docs/ci/connections.example.json`，需要鉴权就在条目里加 `"options": { "apiKey": "{env:WH_API_KEY}" }`。同名不许出现在两个来源里。
 - vLLM / Ollama / LM Studio 是 opencode 内置 runtime，本机默认端点已固定（`127.0.0.1:8000`、`11434`、`1234`），只有跑在别的机器上才要 `baseURL`。
-- **地址不进仓库**：本地放在 `provider.json`（已在 `.gitignore`），CI 里放 `WH_PROVIDER_JSON` secret + `WH_MODEL` variable，跟本地同一份 JSON。
-- CI 能不能连到模型，先用 `gh workflow run probe-net.yml` 现验，它会走同一份 secret 真发一次 completion。
+- 只有一个连接时可以用 `--provider provider.json`（单条目糖，条目名取文件里的 `name`），老命令与 `probe-net.yml` 照旧。
+- 写进节点配置的只有当前模型那一条，别的连接的地址与 key 不会外溢。
+- **地址不进仓库**：本地放 `connections.json`（已 ignore）或仓库外。CI 侧会切到整张表存 `WH_CONNECTIONS_JSON`；切换前 secret 仍是单条目 `WH_PROVIDER_JSON`，别按整表去配，见 [docs/ci/README.md](docs/ci/README.md)。
+- CI 能不能连到模型，先用 `gh workflow run probe-net.yml` 现验，它会走当前 secret 真发一次 completion。
+
+节点级绑定（`node.model` / `graph.defaultModel`）随后落地；在那之前 `--model` 仍是全图一个值。
 
 节点跑不动时先看 `harness trace`：`acp.log` 里有每一步工具调用。设 `WH_DEBUG=1` 会额外打印权限闸门拒掉的路径（默认沉默，拒绝很常见）。
 

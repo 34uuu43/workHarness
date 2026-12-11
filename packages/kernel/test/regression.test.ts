@@ -49,11 +49,15 @@ async function record(summary = '结论：完成', mustContain?: string[]): Prom
   })
 }
 
+const TABLE = new Map([['deep', { baseURL: 'http://127.0.0.1:1/v1', models: ['m'] }]])
+
 const run = (extra: Parameters<typeof stub>[1] = [], handler?: Parameters<typeof stub>[0]) =>
   regression({
     dataRoot: data,
     graphsRoot: graphs,
     ref: 'demo@1',
+    override: 'deep/m',
+    table: TABLE,
     executor: () => stub(handler, extra),
   })
 
@@ -139,6 +143,8 @@ describe('regression', () => {
       dataRoot: data,
       graphsRoot: graphs,
       ref: 'demo@2',
+      override: 'deep/m',
+      table: TABLE,
       requireAll: true,
       executor: () => stub(async (_id, out) => writeFile(join(out, 'summary.md'), 'x')),
     })
@@ -195,6 +201,8 @@ describe('regression', () => {
       dataRoot: data,
       graphsRoot: graphs,
       ref: 'demo@1',
+      override: 'deep/m',
+      table: TABLE,
       jobs: 1,
       executor: () => stub(slow),
     })
@@ -235,6 +243,8 @@ describe('regression', () => {
       dataRoot: data,
       graphsRoot: graphs,
       ref: 'demo@2',
+      override: 'deep/m',
+      table: TABLE,
       executor: () => stub(writes('结论：完成')),
     })
     expect(report.nodes[0]).toMatchObject({ verdict: 'pass' })
@@ -270,9 +280,50 @@ describe('regression', () => {
       dataRoot: data,
       graphsRoot: graphs,
       ref: 'demo@1',
+      override: 'deep/m',
+      table: TABLE,
       executor: () => greedy,
     })
     expect(report.nodes[0]?.verdict).toBe('fail')
     expect(report.nodes[0]?.reason).toContain('budget-exceeded')
+  })
+
+  it('连接对不上就在建 run 目录之前拒，一次说清', async () => {
+    await record()
+    await expect(
+      regression({
+        dataRoot: data,
+        graphsRoot: graphs,
+        ref: 'demo@1',
+        override: 'nope/m',
+        table: TABLE,
+        executor: () => stub(),
+      }),
+    ).rejects.toThrow('连接表里没有 nope')
+  })
+
+  it('模型按节点下发给执行器', async () => {
+    await record()
+    const seen: (string | undefined)[] = []
+    await regression({
+      dataRoot: data,
+      graphsRoot: graphs,
+      ref: 'demo@1',
+      override: 'deep/m',
+      table: TABLE,
+      executor: () => ({
+        kind: 'stub',
+        capabilities: () => [],
+        async cancel() {},
+        async *run(req) {
+          seen.push(req.model)
+          const out = join(req.paths.work, '..', 'out')
+          await mkdir(out, { recursive: true })
+          await writeFile(join(out, 'summary.md'), 'x', 'utf8')
+          yield { kind: 'done', stopReason: 'completed' }
+        },
+      }),
+    })
+    expect(seen).toEqual(['deep/m'])
   })
 })

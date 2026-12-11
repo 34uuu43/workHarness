@@ -94,8 +94,9 @@ describe('执行一轮', () => {
     const { root, node, work, inbox, out } = await workspace()
     const executor = new AcpExecutor({
       ...fake(root, 'ok'),
-      provider: ['my_deepseek', 'deepseek-v4-pro'],
-      providerConfig: [{ options: { baseURL: 'http://127.0.0.1:1/v1' } }],
+      providers: new Map([
+        ['my_deepseek', { baseURL: 'http://127.0.0.1:1/v1', models: ['deepseek-v4-pro'] }],
+      ]),
     })
 
     const events = await collect(executor, request({ work, inbox, out }))
