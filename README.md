@@ -114,6 +114,7 @@ pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领
 - 可重试失败（执行器起不来、CAS/IO 瞬时错、看护进程异常）按 `1m → 5m → 15m` 重投，最多 3 次；用完进死信，人工 `queue retry` 清零计数。`WH_BACKOFF_MS` 可改间隔（逗号分隔毫秒）。
 - 条目墙钟 = 图 `budget.wallMs` + 60 秒宽限，到点掐整跑并记 `budget-exceeded`，不重试。
 - 重启接管：先清 `data/queue/tmp/` 与过期去重索引；上次被强杀的 `claimed`/`running` 记 `interrupted`，还有重试次数就回 `pending` 等退避，否则进死信。`runs/` 里的节点 staging 不删，`harness trace` 仍可看。孤儿进程由 job object / 进程组在父进程死时一并收掉。
+- 终态通知只发 `done` / `dead` / `budget-exceeded` / `interrupted`：本机桌面 toast，加一个 IM webhook（`data/queue/notify.json` 写 `{"url":"<地址>","secret":"<密钥>"}`，签名头 `x-wh-signature: sha256=<hex>`，5 秒超时、失败重试一次）。通知失败不改判定，载荷只有图、版本、runId、判定、原因与 board 路径；`WH_NO_TOAST=1` 只关桌面出口。
 
 闸门想自己在真机上验一遍：`tsx scripts/gate-check.ts <data> <provider.json> <topic.txt>` 会停在 human 闸门并取消，再用 `harness resume <runId>` 收尾（图是 `graphs/gate-check/v1.yaml`）。
 
@@ -150,7 +151,7 @@ pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领
 
 ## 状态
 
-M0（骨架与契约）已完成，M1（上下文包竖切）收尾中：契约、spawn 核心、I2 沙箱、ACP 执行器、调度器与 CLI（`run/resume/board/trace`）已落地并有单测；真模型跑通单 agent、父开子节点与参考图（连跑 3 次），拒绝码（节点/会话/回放分叉）与闸门中断→恢复都真机验过。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、安装包。见 docs/roadmap.md。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
+M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知、arm64 真机；其余已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、代码签名与自动更新通道、安装包。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

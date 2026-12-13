@@ -1,4 +1,4 @@
-import { graphId, runId } from '@wh/contracts'
+import { graphId, MAX_INBOX_FILES, runId } from '@wh/contracts'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createHmac } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -95,7 +95,9 @@ async function boot(
 afterEach(async () => {
   await triggers?.stop()
   triggers = undefined
-  if (root !== '') await rm(root, { recursive: true, force: true })
+  if (root !== '') {
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
   root = ''
 })
 
@@ -236,6 +238,22 @@ describe('watch', () => {
     })
     expect((await queue.list()).entries.map((entry) => entry.dedupeKey)).toHaveLength(2)
   })
+
+  it('文件数超过单包上限只投前 24 个并记一行日志', async () => {
+    const { queue, logs } = await boot({
+      watched: GRAPH('watched', '  kind: watch\n  glob: "*.md"\n', { input: true }),
+    })
+    const inbox = join(data, 'queue', 'inbox', 'watched')
+    await mkdir(inbox, { recursive: true })
+    for (let index = 0; index < MAX_INBOX_FILES + 2; index += 1) {
+      await writeFile(join(inbox, `f${String(index).padStart(2, '0')}.md`), `x${index}`, 'utf8')
+    }
+
+    await until(async () => (await pending(queue)).length === MAX_INBOX_FILES, 20_000)
+    await sleep(300)
+    expect(await pending(queue)).toHaveLength(MAX_INBOX_FILES)
+    expect(logs.some((line) => line.includes(`只看前 ${MAX_INBOX_FILES} 个`))).toBe(true)
+  })
 })
 
 describe('event', () => {
@@ -326,5 +344,21 @@ describe('at 与 cron', () => {
     const entries = (await queue.list('pending')).entries
     expect(entries.find((each) => each.slot === '2026-12-11T09:05')?.skippedSlots).toBe(4)
     expect(entries.some((each) => each.slot === '2026-12-11T09:01')).toBe(false)
+  })
+
+  it('时钟往回拨仍落在同一槽时不重投', async () => {
+    let at = Date.parse('2026-12-11T09:01:30+08:00')
+    const { queue } = await boot(
+      { minutely: GRAPH('minutely', '  kind: cron\n  cron: "* * * * *"\n  tz: Asia/Shanghai\n') },
+      { now: () => at },
+    )
+    await until(async () =>
+      (await queue.list('pending')).entries.some((each) => each.slot === '2026-12-11T09:01'),
+    )
+
+    at = Date.parse('2026-12-11T09:01:05+08:00')
+    await sleep(300)
+    const slots = (await queue.list('pending')).entries.map((entry) => entry.slot).sort()
+    expect(slots).toEqual(['2026-12-11T09:00', '2026-12-11T09:01'])
   })
 })
