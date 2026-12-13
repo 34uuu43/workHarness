@@ -8,6 +8,7 @@ import { resolveHome } from '@wh/platform'
 import { daemonLock, Queue, tmpRoot, type QueueEntry } from '@wh/queue'
 import { Cas, casRoot, readBoard, runsRoot } from '@wh/runs'
 import { dataRootOf, compileChecked, runGraph } from './execute.ts'
+import { createNotifier } from './notify.ts'
 import { startTriggers, type Triggers } from './triggers.ts'
 
 interface Lock {
@@ -178,6 +179,7 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
 
   const lock = daemonLock(dataRoot)
   await takeLock(lock)
+  const notify = createNotifier(dataRoot)
 
   let triggers: Triggers | undefined
   let failed = false
@@ -223,6 +225,7 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
         const delay = backoff[used]
         const reason = `daemon 启动接管（原 ${state}）`
         const to = await queue.recover(entry.id, reason, delay)
+        await notify(entry, 'interrupted', reason, runId)
         if (to === 'pending') {
           console.log(
             `接管 ${entry.id}（${state}）→ interrupted，第 ${used + 1} 次重试等 ${Math.ceil((delay ?? 0) / 1000)} 秒`,
@@ -268,10 +271,12 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
         outcome: 'done' | 'retry' | 'dead',
         code: string,
         reason: string,
+        runId?: RunId,
       ): Promise<'done' | 'retry' | 'dead'> => {
         settled = true
         if (outcome === 'done') {
           await queue.finish(entry.id, 'done')
+          await notify(entry, 'done', '', runId)
           return 'done'
         }
         const used = await queue.attempts(entry.id).catch(() => 0)
@@ -285,6 +290,7 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
         }
         await queue.finish(entry.id, 'dead', reason === '' ? code : `${code}：${reason}`)
         failed = true
+        await notify(entry, code === 'budget-exceeded' ? 'budget-exceeded' : 'dead', reason, runId)
         return 'dead'
       }
 
@@ -296,6 +302,7 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
           await queue.interrupt(entry.id, '图文件不在')
           failed = true
           console.error(`${entry.id} 图文件不在：${file}`)
+          await notify(entry, 'interrupted', '图文件不在')
           return
         }
 
@@ -334,12 +341,22 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
 
         let result: 'done' | 'retry' | 'dead'
         if (wallKilled) {
-          result = await settle('dead', 'budget-exceeded', await reasonOf(dataRoot, outcome.runId))
+          result = await settle(
+            'dead',
+            'budget-exceeded',
+            await reasonOf(dataRoot, outcome.runId),
+            outcome.runId,
+          )
         } else if (outcome.ok) {
-          result = await settle('done', '', '')
+          result = await settle('done', '', '', outcome.runId)
         } else {
           const code = await failureCode(dataRoot, outcome.runId)
-          result = await settle('retry', code, await reasonOf(dataRoot, outcome.runId))
+          result = await settle(
+            'retry',
+            code,
+            await reasonOf(dataRoot, outcome.runId),
+            outcome.runId,
+          )
         }
         // 重排的条目还在等退避，事件要等真正终态才发。
         if (result !== 'retry') await triggers?.finished(entry.graph, outcome.ok, outcome.runId)
@@ -354,6 +371,7 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
               await settle(wallKilled ? 'dead' : 'retry', code, message)
             } else if (state === 'claimed') {
               await queue.interrupt(entry.id, message)
+              await notify(entry, 'interrupted', message)
             }
           }
           await settleDown().catch((again: Error) => {
@@ -405,7 +423,16 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
       }
 
       if (!(await settle(active))) {
-        for (const id of active.keys()) await queue.interrupt(id, '停止超时，强制中断')
+        for (const id of active.keys()) {
+          await queue.interrupt(id, '停止超时，强制中断')
+          const file = await queue.get(id).catch(() => undefined)
+          if (file !== undefined) {
+            const runId = (await queue.events(id).catch(() => [])).find(
+              (event) => event.kind === 'started',
+            )?.runId
+            await notify(file.entry, 'interrupted', '停止超时，强制中断', runId)
+          }
+        }
         console.error(`超过 30 秒未收尾，记 interrupted：${[...active.keys()].join('、')}`)
       }
     } finally {

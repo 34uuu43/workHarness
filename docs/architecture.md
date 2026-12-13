@@ -8,7 +8,7 @@
 ```
 L5 界面        board（图 + 节点状态）· Windows: TUI/Web/HTTP/ACP/CLI · Linux: 仅 CLI/ACP
 L4 扩展        plugins/ · skills/（注册、校验、沙箱、按节点装载）
-L3 自动化      triggers（cron/at/watch/webhook/event）· 持久队列 · 重试退避 · 并发与预算
+L3 自动化      triggers（cron/at/watch/webhook/event）· 持久队列 · 重试退避 · 并发与预算 · 终态通知
 L2 图          graph DSL · 版本 · 迁移 · 输入边物化 · 深度降权 · 节点闸门 · 产物契约
 L1 运行        node 状态机 · board（只追加事件）· 包冻结 · 摘要校验 · CAS 产物 · 恢复
 L0 执行        executors/opencode-acp · opencode-cli · dsh-native（每节点一个新会话）
@@ -42,6 +42,7 @@ data/
       retry-at     # 自动重试的到点时刻，认领时删掉；人工 retry 不带它
     seen/<sha256>  # 去重索引，值是该键的条目 id，终态保留 7 天
     tmp/ inbox/    # 入队临时目录、watch 落点（`inbox/<graph>/`）
+    notify.json    # 可选：IM 通知出口的 URL 与密钥，缺了就只发桌面
     token          # webhook 的 HMAC 密钥，首次启用时生成
 ```
 
@@ -188,10 +189,10 @@ nodes:
 ```
 packages/
   contracts/     # ★ 纯类型：Executor / RunEvent / Node / ContextPack / NodeState / Gate / Skill
-  kernel/        # Cordis 引导、profile 装配、服务注册、执行器注册表
+  kernel/        # Cordis 引导、profile 装配、服务注册、执行器注册表；triggers/daemon/notify 在 src/
   graph/         # DSL 校验、父链与深度、输入边物化、lint 规则、版本合并与迁移对账（ADR-0008）
   runs/          # node 状态机、board、pack 冻结、摘要校验、CAS、spawn 控制器、调度器
-  triggers/      # cron / at / watch / webhook / event（计划）
+  queue/         # 持久队列：条目状态机、去重索引、退避重试、单实例锁（ADR-0010）
   sandbox/       # job object 围栏、NTFS 写保护 ACL、spawn 选项；无绑定时降级 taskkill/进程组
   skills/        # SKILL.md 注册、来源校验、依赖解析、按节点注入（计划）
   executors/

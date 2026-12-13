@@ -94,8 +94,10 @@ C 的代价是多一个常驻进程和一份 `data/queue/` 状态；换来的是
 ### 3.9 通知
 
 - 只在终态发：`done` / `dead` / `budget-exceeded` / `interrupted`。内容是图、版本、runId、判定码、首条失败原因与 board 路径。
-- 出口两个：本机桌面通知（Windows 用 toast，失败静默）；一个 IM webhook（`data/queue/notify.json` 配 URL 与密钥，HMAC 签名，5 秒超时，失败重试一次）。
+- 出口两个：本机桌面通知（Windows 用 toast，失败静默，`WH_NO_TOAST=1` 可关）；一个 IM webhook（`data/queue/notify.json` 配 URL 与密钥，`x-wh-signature: sha256=<hex>` 的 HMAC，5 秒超时，失败重试一次）。
 - 通知失败不改 run 判定；发送内容不含连接表与 key（只可能出现模型名）。
+- 配置缺失或解析失败就只发桌面并在日志留一行；`interrupted` 覆盖接管与停止超时，不区分来源。
+- 启动接管逐条等通知发完再起触发源；webhook 不通时最坏拖「接管条数 × 10 秒」，换正常启动。
 
 ### 3.10 安全边界
 
@@ -132,6 +134,7 @@ C 的代价是多一个常驻进程和一份 `data/queue/` 状态；换来的是
 - **断电/重启自愈未验**：本期只验进程被杀；电力恢复、文件系统损坏后的行为没有证据。
 - **7 天浸泡未做**：压成 ≥2 小时、cron 调到每分钟的加速浸泡；跨天、跨月的槽与夏令时只有单测。
 - 通知是 at-least-once：发送成功但状态未落盘时会重发一次。
+- **墙钟掐不掉卡死的 provider 调用**：宽限到了会发 `session/cancel` 并记日志，但执行器在连接重试中可能不理，条目就一直 `running`（2026-12-13 浸泡用 503 端点实测）；出口是等它自己退，或 `kill -9` 重启接管后按重试走。卡死判定需要下一期给执行器加硬杀。
 - 桌面通知在 Windows 上依赖 toast 可用性，失败只留日志；Linux 本期没有桌面出口。
 - 队列数据没有自动压缩：只提供 `queue gc --keep <天数>`，默认不跑，磁盘增长要人看。
 - `watch` 用轮询不用原生 watcher：延迟与 CPU 有固定成本，大目录要限制文件数。
@@ -143,3 +146,4 @@ C 的代价是多一个常驻进程和一份 `data/queue/` 状态；换来的是
 - 同一 webhook 同 `Idempotency-Key` 连发 5 次只产生 1 个 run；错签名与超窗签名各拒一次。
 - `budget.wallMs` 调到 10 秒的图到点被掐，记 `budget-exceeded`、不重试。
 - 收尾后 `data/queue/tmp/` 为空，无孤儿 `opencode` 进程。
+- 2026-12-13 本机实跑记录在 `docs/roadmap.md` 的 M3 验收段：浸泡把 `WH_BACKOFF_MS` 压到 5 秒（生产默认仍是 `1m/5m/15m`），`kill -9` 触发的重投自行跑完；503 端点会卡住 provider 调用（墙钟掐不掉），那次改回健康端点后重投才成功。

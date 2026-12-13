@@ -1,5 +1,7 @@
 import { graphId, runId } from '@wh/contracts'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
+import { createServer, type Server } from 'node:http'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,12 +20,64 @@ function cli(
     ['--import', 'tsx', 'packages/kernel/src/cli.ts', 'daemon', '--data', data, ...args],
     {
       cwd: process.cwd(),
-      env: { ...process.env, WH_GRAPHS: join(root, 'graphs'), ...env },
+      env: { ...process.env, WH_GRAPHS: join(root, 'graphs'), WH_NO_TOAST: '1', ...env },
       encoding: 'utf8',
     },
   )
   return { code: result.status, out: `${result.stdout}${result.stderr}` }
 }
+
+/** 通知用例要让测试进程的 HTTP server 能收请求，不能用阻塞的 `spawnSync`。 */
+function cliAsync(
+  data: string,
+  args: readonly string[],
+  env: Record<string, string> = {},
+): Promise<{ code: number | null; out: string }> {
+  return new Promise((done) => {
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', 'packages/kernel/src/cli.ts', 'daemon', '--data', data, ...args],
+      {
+        cwd: process.cwd(),
+        env: { ...process.env, WH_GRAPHS: join(root, 'graphs'), WH_NO_TOAST: '1', ...env },
+      },
+    )
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8')
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8')
+    })
+    child.on('close', (code) => done({ code, out }))
+  })
+}
+
+async function notifyHook(
+  status = 200,
+): Promise<{ url: string; bodies: string[]; sigs: string[] }> {
+  const bodies: string[] = []
+  const sigs: string[] = []
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString('utf8')
+    })
+    req.on('end', () => {
+      bodies.push(body)
+      sigs.push(String(req.headers['x-wh-signature']))
+      res.statusCode = status
+      res.end()
+    })
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()))
+  hooks.push(server)
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('拿不到端口')
+  return { url: `http://127.0.0.1:${address.port}/notify`, bodies, sigs }
+}
+
+const hooks: Server[] = []
 
 /** 图目录名必须等于 id；预算给足，墙钟用例单独压。 */
 async function writeGraph(id: string, body: string, wallMs = 1000): Promise<void> {
@@ -90,6 +144,10 @@ ${input ? '    inputs:\n      - from: { kind: graph, name: body }\n' : ''}    ou
 `
 
 afterEach(async () => {
+  while (hooks.length > 0) {
+    const server = hooks.pop()!
+    await new Promise<void>((done) => server.close(() => done()))
+  }
   if (root !== '') await rm(root, { recursive: true, force: true })
   root = ''
 })
@@ -261,4 +319,92 @@ describe('daemon', () => {
     expect(file.events.at(-1)).toMatchObject({ kind: 'dead' })
     expect(file.events.at(-1)?.reason).toContain('budget-exceeded')
   })
+
+  it('终态给 IM webhook 发带签名的通知', async () => {
+    root = await mkdtemp(join(tmpdir(), 'wh-daemon-'))
+    await writeGraph('ok', joinGraph(false))
+    const hook = await notifyHook()
+    const data = join(root, 'data')
+    const queue = new Queue(data)
+    await queue.init()
+    await writeFile(
+      join(data, 'queue', 'notify.json'),
+      JSON.stringify({ url: hook.url, secret: 's3cret' }),
+      'utf8',
+    )
+    const { id } = await queue.enqueue({
+      graph: { id: graphId('ok'), version: 1 },
+      source: 'manual',
+      dedupeKey: 'ok#1',
+    })
+
+    const run = await cliAsync(data, ['--once'])
+    expect(run.code).toBe(0)
+    expect(hook.bodies).toHaveLength(1)
+    const expected = createHmac('sha256', 's3cret').update(hook.bodies[0]!).digest('hex')
+    expect(hook.sigs[0]).toBe(`sha256=${expected}`)
+    expect(JSON.parse(hook.bodies[0]!)).toMatchObject({
+      verdict: 'done',
+      graph: 'ok',
+      version: 1,
+    })
+    expect(Object.keys(JSON.parse(hook.bodies[0]!) as object).sort()).toEqual([
+      'board',
+      'graph',
+      'runId',
+      'verdict',
+      'version',
+    ])
+    expect((await queue.get(id)).state).toBe('done')
+  })
+
+  it('通知一直 500 也不改判定', async () => {
+    root = await mkdtemp(join(tmpdir(), 'wh-daemon-'))
+    await writeGraph('ok', joinGraph(false))
+    const hook = await notifyHook(500)
+    const data = join(root, 'data')
+    const queue = new Queue(data)
+    await queue.init()
+    await writeFile(
+      join(data, 'queue', 'notify.json'),
+      JSON.stringify({ url: hook.url, secret: 's3cret' }),
+      'utf8',
+    )
+    const { id } = await queue.enqueue({
+      graph: { id: graphId('ok'), version: 1 },
+      source: 'manual',
+      dedupeKey: 'ok#1',
+    })
+
+    const run = await cliAsync(data, ['--once'])
+    expect(run.code).toBe(0)
+    expect(hook.bodies).toHaveLength(2)
+    expect((await queue.get(id)).state).toBe('done')
+  })
+
+  it('重排中的条目不通知，只在终态发一次', async () => {
+    root = await mkdtemp(join(tmpdir(), 'wh-daemon-'))
+    // 缺必填入参 → 可重试的 daemon-error；退避给 0，重试耗尽后落死信。
+    await writeGraph('retryme', joinGraph())
+    const hook = await notifyHook()
+    const data = join(root, 'data')
+    const queue = new Queue(data)
+    await queue.init()
+    await writeFile(
+      join(data, 'queue', 'notify.json'),
+      JSON.stringify({ url: hook.url, secret: 's3cret' }),
+      'utf8',
+    )
+    const { id } = await queue.enqueue({
+      graph: { id: graphId('retryme'), version: 1 },
+      source: 'manual',
+      dedupeKey: 'retryme#notify',
+    })
+
+    const run = await cliAsync(data, ['--once'], { WH_BACKOFF_MS: '0,0' })
+    expect(run.code).toBe(1)
+    expect((await queue.get(id)).events.filter((event) => event.kind === 'retried')).toHaveLength(2)
+    expect(hook.bodies).toHaveLength(1)
+    expect(JSON.parse(hook.bodies[0]!)).toMatchObject({ verdict: 'dead', graph: 'retryme' })
+  }, 45_000)
 })
