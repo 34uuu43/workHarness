@@ -52,6 +52,10 @@ export type Owner =
   | 'model/shape'
   | 'model/missing'
   | 'model/not-agent'
+  | 'skill/shape'
+  | 'skill/not-agent'
+  | 'skill/duplicate'
+  | 'skill/capability'
   | 'trigger/cron'
   | 'trigger/at'
   | 'trigger/glob'
@@ -562,6 +566,18 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
           owner: 'model/shape',
           doc: '这一跑用哪条连接与模型 `<连接名>/<模型>`（只许 agent 节点）',
         }),
+        arr(
+          'skills',
+          '本节点要用的 skill 名（只许 agent 节点，见 ADR-0011 §3.8）',
+          'skill/shape',
+          f({
+            name: 'skills[]',
+            kind: 'slug',
+            owner: 'skill/shape',
+            doc: '安装名',
+          }),
+          { when: { field: 'kind', equals: 'agent' } },
+        ),
         arr(
           'requires',
           '需要的平台能力',

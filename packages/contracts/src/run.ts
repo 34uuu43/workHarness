@@ -31,6 +31,8 @@ export const RUN_TRANSITIONS: Readonly<Record<RunState, readonly RunState[]>> = 
 /**
  * 节点级状态。`blocked` = 依赖失败或作用域被冻结导致不可执行。
  * 可重跑的状态只有 failed，且重跑同一节点会与既有 `<nodeId>/` 冲突 → 人工裁决。
+ * `pending → failed` 留给起会话之前的失败（如 skill 解析不到），那时还没算跑过。
+ * `ready`/`awaiting-approval → succeeded` 是跑中求批准的样子：会话没停，放行后照常收尾。
  */
 export type NodeState =
   | 'pending'
@@ -45,10 +47,10 @@ export type NodeState =
   | 'budget-exceeded'
 
 export const NODE_TRANSITIONS: Readonly<Record<NodeState, readonly NodeState[]>> = Object.freeze({
-  pending: ['ready', 'awaiting-approval', 'skipped', 'blocked'],
-  ready: ['running', 'cancelled', 'blocked'],
+  pending: ['ready', 'awaiting-approval', 'skipped', 'blocked', 'failed'],
+  ready: ['running', 'succeeded', 'failed', 'cancelled', 'blocked', 'budget-exceeded'],
   running: ['awaiting-approval', 'succeeded', 'failed', 'cancelled', 'budget-exceeded'],
-  'awaiting-approval': ['running', 'ready', 'failed', 'cancelled'],
+  'awaiting-approval': ['running', 'ready', 'succeeded', 'failed', 'cancelled', 'budget-exceeded'],
   succeeded: [],
   failed: ['ready'],
   skipped: [],

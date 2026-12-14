@@ -6,6 +6,8 @@ import {
   graphId,
   nodeId,
   runId,
+  skillName,
+  skillSetSha,
   type Executor,
   type GraphDef,
   type Node,
@@ -13,10 +15,13 @@ import {
   type RunCtx,
   type RunEvent,
   type RunRequest,
+  type SkillRef,
   type SpawnResult,
 } from '@wh/contracts'
+import { readOnly } from '@wh/sandbox'
 import { readBoard } from '../src/board.ts'
 import { createSpawnRuntime, type SpawnRuntime } from '../src/host.ts'
+import { nodeDir } from '../src/layout.ts'
 import { SessionPool } from '../src/lease.ts'
 import { Scheduler, type SchedulerOptions } from '../src/schedule.ts'
 import { DEFAULT_SPAWN_LIMITS, type SpawnLimits } from '../src/spawn.ts'
@@ -109,6 +114,7 @@ async function harness(
   executor: Executor,
   concurrency = 4,
   tools?: SchedulerOptions['tools'],
+  skills?: SchedulerOptions['skills'],
 ): Promise<Harness> {
   const dataRoot = await workspace()
   const pool = new SessionPool(concurrency)
@@ -126,6 +132,7 @@ async function harness(
     runtime,
     executor,
     ...(tools === undefined ? {} : { tools }),
+    ...(skills === undefined ? {} : { skills }),
   })
   return { scheduler, runtime, dataRoot }
 }
@@ -317,6 +324,27 @@ describe('闸门', () => {
     )
     expect((await kinds(h.dataRoot)).some((event) => event.kind === 'node-awaiting')).toBe(true)
 
+    await h.scheduler.approve(nodeId('root'))
+    await done
+    expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
+  })
+
+  it('跑中要批准：放行后同一会话照常收尾', async () => {
+    const exec: Executor = {
+      kind: 'stub',
+      capabilities: () => ['stream'],
+      async cancel() {},
+      async *run(req) {
+        yield { kind: 'needs-approval', summary: '看一眼' }
+        const out = join(req.paths.work, '..', 'out')
+        await mkdir(out, { recursive: true })
+        await writeFile(join(out, 'summary.md'), 'ok\n', 'utf8')
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const h = await harness(graph([node('root')]), exec)
+    const done = h.scheduler.start()
+    await until(() => h.scheduler.state(nodeId('root')) === 'awaiting-approval')
     await h.scheduler.approve(nodeId('root'))
     await done
     expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
@@ -814,4 +842,152 @@ describe('模型下发', () => {
     await scheduler.start()
     expect(seen.get('root')).toBeUndefined()
   })
+})
+
+describe('skill', () => {
+  const ref = (name: string): SkillRef => ({
+    name: skillName(name),
+    sha256: 'a'.repeat(64),
+    root: `C:/skills/${name}`,
+  })
+
+  const line = (raw: string, skills: readonly string[] = []): Node =>
+    node(raw, {
+      contract: { objective: '做事', format: 'markdown', boundaries: ['只读'] },
+      ...(skills.length === 0 ? {} : { skills: skills.map((name) => skillName(name)) }),
+    })
+
+  it('解析失败的节点直接落 failed，执行器不跑', async () => {
+    let ran = 0
+    const exec: Executor = {
+      kind: 'stub',
+      capabilities: () => ['stream'],
+      async cancel() {},
+      async *run() {
+        ran += 1
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const { scheduler, dataRoot } = await harness(
+      graph([line('root', ['a'])]),
+      exec,
+      4,
+      undefined,
+      async () => {
+        throw Object.assign(new Error('没有装 skill `a`'), { code: 'skill-not-found' })
+      },
+    )
+
+    await scheduler.start()
+    expect(ran).toBe(0)
+    const events = (await readBoard(dataRoot, rid)).map((item) => item.event)
+    expect(events.find((event) => event.kind === 'node-failed')).toMatchObject({
+      node: 'root',
+      code: 'skill-not-found',
+    })
+  })
+
+  it('别的节点照常跑，失败的只挡下游', async () => {
+    const { scheduler, dataRoot } = await harness(
+      graph([
+        line('root', ['a']),
+        line('other'),
+        { ...line('child', ['b']), needs: [nodeId('root')] },
+      ]),
+      stub({ writes: { other: 'summary.md' } }),
+      4,
+      undefined,
+      async (target) => {
+        if (target.id === 'root') throw Object.assign(new Error('坏'), { code: 'skill-drift' })
+        return [ref('b')]
+      },
+    )
+
+    await scheduler.start()
+    const events = (await readBoard(dataRoot, rid)).map((item) => item.event)
+    const done = events.flatMap((event) => (event.kind === 'node-done' ? [event.node] : []))
+    expect(done).toEqual(['other'])
+    expect(scheduler.state(nodeId('child'))).toBe('blocked')
+  })
+
+  it('没有任何 skill 时 run-start 带空集哈希', async () => {
+    const { scheduler, dataRoot } = await harness(graph([line('root')]), stub())
+    await scheduler.start()
+    const start = (await readBoard(dataRoot, rid)).find((item) => item.event.kind === 'run-start')
+    expect(start?.event).toMatchObject({ skillSetSha: skillSetSha([]) })
+  })
+
+  it('run-start 记的是成功解析出来的那一版，且交给执行器', async () => {
+    const seen: SkillRef[][] = []
+    const exec: Executor = {
+      kind: 'stub',
+      capabilities: () => ['stream'],
+      async cancel() {},
+      async *run(req) {
+        seen.push([...req.skills])
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const one = ref('a')
+    const { scheduler, dataRoot } = await harness(
+      graph([line('root', ['a'])]),
+      exec,
+      4,
+      undefined,
+      async () => [one],
+    )
+
+    await scheduler.start()
+    expect(seen).toEqual([[one]])
+    const start = (await readBoard(dataRoot, rid)).find((item) => item.event.kind === 'run-start')
+    expect(start?.event).toMatchObject({ skillSetSha: skillSetSha([one]) })
+  })
+
+  it('同名 skill 在两个节点只算一次哈希', async () => {
+    const one = ref('a')
+    const { scheduler, dataRoot } = await harness(
+      graph([line('root', ['a']), line('other', ['a'])]),
+      stub(),
+      4,
+      undefined,
+      async () => [one],
+    )
+
+    await scheduler.start()
+    const start = (await readBoard(dataRoot, rid)).find((item) => item.event.kind === 'run-start')
+    expect(start?.event).toMatchObject({ skillSetSha: skillSetSha([one]) })
+  })
+})
+
+describe('断点重来', () => {
+  /** 同一 dataRoot 再起一遍：强杀之后接管的样子。 */
+  const again = (dataRoot: string): Scheduler => {
+    const runtime = createSpawnRuntime({
+      dataRoot,
+      runId: rid,
+      pool: new SessionPool(1),
+      launch: async () => {},
+    })
+    return new Scheduler({
+      dataRoot,
+      runId: rid,
+      graph: graph([node('root')]),
+      runtime,
+      executor: stub({ writes: { root: 'summary.md' } }),
+    })
+  }
+
+  it('inbox 还冻着也能再跑一遍：起手先 reset，收尾再上锁', async () => {
+    const dataRoot = await workspace()
+    const first = again(dataRoot)
+    await first.start()
+    expect(first.state(nodeId('root'))).toBe('succeeded')
+
+    // 强杀的样子：收尾的 resetTree 没跑完，只读 ACL 还留在 inbox 上。
+    await readOnly(join(nodeDir(dataRoot, rid, nodeId('root')), 'inbox'))
+
+    const second = again(dataRoot)
+    await second.start()
+    expect(second.state(nodeId('root'))).toBe('succeeded')
+  }, 20_000)
 })

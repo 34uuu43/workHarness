@@ -13,6 +13,7 @@ import { compileFile, graphDir, graphPath, parseRef, versionsIn } from '@wh/grap
 import {
   Cas,
   casRoot,
+  defaultAlias,
   hashOf,
   nodeDir,
   outDir,
@@ -241,7 +242,7 @@ const edgeKey = (origin: FixtureInput['origin'], as: string): string =>
 function staleReason(fixture: Fixture, node: Node): string | null {
   const want = fixture.inputs.map((entry) => edgeKey(entry.origin, entry.as))
   const have = (node.inputs ?? []).map((input) =>
-    edgeKey(input.from, normalizeAlias(input.as ?? '')),
+    edgeKey(input.from, normalizeAlias(input.as ?? defaultAlias(input.from))),
   )
   if (want.length !== have.length) return `输入条数 ${want.length} → ${have.length}`
 

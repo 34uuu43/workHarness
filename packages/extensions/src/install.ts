@@ -1,6 +1,7 @@
 import { cp, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { resetTree } from '@wh/sandbox'
 
 import { ExtensionError, describeKind, sameSource } from './errors.ts'
 import {
@@ -219,6 +220,8 @@ export async function remove(
     }
     const notes: string[] = []
     if (!(await exists(target))) notes.push('目录已不在（按 residue 处理）')
+    // skill 目录在注入时被设成只读；先还继承再删，否则 Windows 上删不掉。
+    if (kind === 'skill') await resetTree(target).catch(() => undefined)
     await rm(target, { recursive: true, force: true })
     delete lock[name]
     await writeLock(dataRoot, kind, lock)

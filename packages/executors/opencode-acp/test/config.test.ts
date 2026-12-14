@@ -81,3 +81,26 @@ describe('节点配置里的 provider 块', () => {
     expect(config.provider).toBeUndefined()
   })
 })
+
+describe('节点配置里的 skills', () => {
+  it('按给定顺序写进数组', async () => {
+    const root = await dir()
+    await writeAgentConfig(
+      { dir: root, model: 'unused/unused', skills: ['C:/skills/a', 'C:/skills/b'] },
+      0,
+    )
+    const config = JSON.parse(await readFile(join(root, 'opencode.json'), 'utf8')) as {
+      skills?: unknown
+    }
+    expect(config.skills).toEqual(['C:/skills/a', 'C:/skills/b'])
+  })
+
+  it('空数组不写这个键', async () => {
+    const root = await dir()
+    await writeAgentConfig({ dir: root, model: 'unused/unused', skills: [] }, 0)
+    const config = JSON.parse(await readFile(join(root, 'opencode.json'), 'utf8')) as {
+      skills?: unknown
+    }
+    expect(config.skills).toBeUndefined()
+  })
+})

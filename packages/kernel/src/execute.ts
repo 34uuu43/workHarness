@@ -11,7 +11,7 @@ import {
   type RunId,
 } from '@wh/contracts'
 import { AcpExecutor } from '@wh/executor-acp'
-import { toolHostFor, type ToolRegistry } from '@wh/extensions'
+import { resolveSkills, toolHostFor, type ToolRegistry } from '@wh/extensions'
 import {
   compileFile,
   formatReport,
@@ -225,6 +225,7 @@ export async function runGraph(
       ...(table.size === 0 ? {} : { providers: table }),
     }),
     models,
+    skills: (node) => resolveSkills(dataRoot, node.skills ?? []),
     ...(opts.tools === undefined ? {} : { tools: toolHostFor(opts.tools) }),
   })
 

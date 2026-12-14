@@ -17,6 +17,8 @@ export interface SkillRef {
   readonly name: SkillName
   /** 内容哈希，保证同一 run 用的 skill 可复现。 */
   readonly sha256: string
+  /** skill 目录的绝对路径；执行器把它挂进节点自己的配置。 */
+  readonly root: string
 }
 
 export interface GraphRef {

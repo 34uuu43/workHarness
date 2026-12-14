@@ -31,6 +31,7 @@
 | `pack`      | `alias-derived`                                                                                                                                                                                | warn  | 多条输入没写 `as`，静态期无法查冲突                                                                                                      |
 | `text`      | `mention`+`mention-not-packed` / `packed-not-mentioned`                                                                                                                                        | warn  | 正文提到没递进来，或递进来正文没提                                                                                                       |
 | `model`     | `shape`+`bad-model` / `missing`+`model-missing` / `not-agent`+`model-not-agent`                                                                                                                | error | `provider/model` 形状坏、agent 节点没绑定模型、host 节点写了 `model`                                                                     |
+| `skill`     | `shape`+`bad-skill` / `not-agent`+`skill-not-agent` / `duplicate`+`duplicate-skill` / `capability`+`skill-capability`                                                                          | error | skill 名不合安装名形状、host 节点挂 skill、同节点重复、执行器没有 skills 能力                                                            |
 | `version`   | `extends`+`bad-extends` / `extends-version` / `extends-missing` / `extends-id-mismatch` / `extends-pin-drift` / `extends-cycle` / `extends-too-long`                                           | error | 父版引用写错、版本不接父版 +1、父版不在或被改、成环、超 8 层                                                                             |
 | `version`   | `extends`+`extends-unresolved`                                                                                                                                                                 | warn  | 没给 graphs 根，`extends` 按未合并处理                                                                                                   |
 | `version`   | `removed`+`removed-without-extends` / `removed-unknown` / `removed-extra`                                                                                                                      | error | 没继承就写删除、删父版没有的节点或字段、删除时还带别的键                                                                                 |
@@ -111,7 +112,7 @@ harness fixtures check alpha@2                           # 只查某版
 
 `fixture.yaml` 记 `from`（run / 节点 / 版本 / 图哈希 / 录制时的模型）、输入边、产物清单与可选 `must_contain`。`record` 只收静态节点（运行期 spawn 的 id 每次都变），单节点沿用 256 KB / 24 文件上限，已存在要 `--force`。
 
-`check` 只做不需要模型的活：inbox 字节与 `pack.json` 对账、节点是否还在目标版、输入边是否与目标版一致、summary 是否还在且含关键词。码：`fixture-bad`（登记表或字节坏了）、`fixture-must-contain`、`fixture-stale`（输入变了，warn）、`fixture-orphan`（节点没了，warn）。有 error 退出码 1。`from.model` 只作溯源，`check` 不比。
+`check` 只做不需要模型的活：inbox 字节与 `pack.json` 对账、节点是否还在目标版、输入边是否与目标版一致、summary 是否还在且含关键词。边按**实际落点**比（没写 `as` 就用缺省落点，`graph` 输入是 `<name>.md`），刚录完不会自己报 stale。码：`fixture-bad`（登记表或字节坏了）、`fixture-must-contain`、`fixture-stale`（输入变了，warn）、`fixture-orphan`（节点没了，warn）。有 error 退出码 1。`from.model` 只作溯源，`check` 不比。
 
 产物清单只作记录，**不参与判定**：回归跑的是新契约，拿旧清单比会把"故意改了 `maxBytes`"也算成错。
 

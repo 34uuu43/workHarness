@@ -14,6 +14,8 @@ export interface AgentConfigOptions {
   readonly model: string
   /** 连接表；只把 `model` 前缀那一条写进节点配置，别的连接的 key 不外溢。 */
   readonly providers?: ProviderTable
+  /** skill 目录的绝对路径；写进 `skills` 数组，交给 opencode 自己挂。 */
+  readonly skills?: readonly string[]
 }
 
 const tierOf = (depth: number): PermissionTier => {
@@ -55,6 +57,11 @@ export async function writeAgentConfig(
         { mode: 'primary', permission: PERMISSIONS[name] },
       ]),
     ),
+  }
+
+  if (options.skills !== undefined && options.skills.length > 0) {
+    // 数组形式是本版正解；对象 `{ paths }` 已 deprecated。
+    config['skills'] = [...options.skills]
   }
 
   if (options.providers !== undefined && options.providers.size > 0) {

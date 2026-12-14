@@ -6,6 +6,7 @@ import {
   assertSummary,
   canTransitionNode,
   MAX_CONCURRENT_SESSIONS,
+  skillSetSha,
   SUMMARY_MAX_BYTES,
   type ContextPack,
   type Executor,
@@ -16,6 +17,7 @@ import {
   type NodeState,
   type RunEvent,
   type RunId,
+  type SkillRef,
   type SpawnRequest,
   type ToolHost,
   type Usage,
@@ -96,6 +98,11 @@ export interface SchedulerOptions {
     paths: NodePaths,
     log: (line: string) => void,
   ) => ToolHost | undefined
+  /**
+   * 解析一个节点声明的 skill。**`start()` 里一次全解完**，失败不烧 token。
+   * 不接就等于没有 skill；装了扩展却没接是调用方的疏忽，退回空集合。
+   */
+  readonly skills?: (node: Node) => Promise<readonly SkillRef[]>
 }
 
 /**
@@ -118,6 +125,7 @@ export class Scheduler {
   readonly #weighed = new Map<NodeId, number>()
   readonly #models = new Map<NodeId, string>()
   readonly #logs = new Map<NodeId, string[]>()
+  readonly #skillRefs = new Map<NodeId, readonly SkillRef[]>()
   #settled: ((status: string) => void) | null = null
   #idleWait: (() => void) | null = null
   #version = 0
@@ -200,6 +208,21 @@ export class Scheduler {
       this.#states.set(node.id, 'pending')
     }
     for (const [id, model] of this.options.models ?? []) this.#models.set(id, model)
+
+    // skill 在起会话、写 run-start 之前全部解析：缺件/漂移在这里就落成节点失败，
+    // 不烧 token；集合哈希随之固定，事后能复现这一跑用的是哪一版。
+    const unresolved: { readonly node: Node; readonly error: unknown }[] = []
+    for (const node of graph.nodes) {
+      if (node.kind !== 'agent' || (node.skills ?? []).length === 0) continue
+      try {
+        const refs = await (this.options.skills?.(node) ?? [])
+        if (refs.length > 0) this.#skillRefs.set(node.id, refs)
+      } catch (error) {
+        unresolved.push({ node, error })
+      }
+    }
+    const skillSha = skillSetSha([...this.#skillRefs.values()].flat())
+
     // `cas/` 与 `nodes/` 是 run 期间 agent 最不该动的两个父目录：封住。
     // 宿主自己的写入走 `withWritableDir` 开短窗口；run 收尾再统一解封（归档要能读能改）。
     await mkdir(casRoot(dataRoot), { recursive: true })
@@ -211,7 +234,13 @@ export class Scheduler {
       graph: { id: graph.id, version: graph.version },
       title: graph.title,
       ...(this.options.graphSha === undefined ? {} : { graphSha: this.options.graphSha }),
+      skillSetSha: skillSha,
     })
+    // 节点还停在 `pending`：skill 解析失败是起会话之前的事，直落 `failed`
+    // （`pending → failed` 就为这种前置失败开着），别人的节点不受牵连。
+    for (const { node, error } of unresolved) {
+      await this.#fail(node.id, codeOf(error), messageOf(error))
+    }
 
     const settled = new Promise<string>((resolve) => {
       this.#settled = resolve
@@ -424,7 +453,7 @@ export class Scheduler {
               pack,
               contract: node.contract,
               ...(model === undefined ? {} : { model }),
-              skills: [],
+              skills: this.#skillRefs.get(node.id) ?? [],
               budget,
               env: {},
             },

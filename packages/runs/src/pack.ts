@@ -37,7 +37,8 @@ export type Resolver = (origin: PackOrigin) => Promise<Blob | null>
 
 const NAME = /^[A-Za-z0-9._-]+$/
 
-function defaultAlias(origin: PackOrigin): string {
+/** 输入边没写 `as` 时的落点：graph 输入用名字，其他用源文件名。 */
+export function defaultAlias(origin: PackOrigin): string {
   return origin.kind === 'graph'
     ? `${origin.name}.md`
     : (origin.path.split(/[/\\]/).pop() ?? 'input')

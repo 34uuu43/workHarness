@@ -37,6 +37,7 @@ nodes:
     kind: agent
     executor: opencode-acp
     requires: [win32]
+    skills: [release-notes]
     share: level
     outputs:
       - path: summary.md

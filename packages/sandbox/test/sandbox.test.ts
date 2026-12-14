@@ -110,4 +110,23 @@ describe('ACL 写保护', () => {
     await writable(dir)
     await writeFile(join(dir, 'x.txt'), 'ok', 'utf8')
   })
+
+  it('只读之后 writable 能把写权限还回来（同一 run 重跑 out 的前提）', async () => {
+    if (!win || aclCapability() !== 'ntfs') return
+    const root = await workspace()
+    const dir = join(root, 'out')
+    await mkdir(dir)
+    const file = join(dir, 'summary.md')
+    await writeFile(file, 'one', 'utf8')
+
+    await readOnly(dir)
+    await expect(writeFile(file, 'two', 'utf8')).rejects.toMatchObject({
+      code: expect.stringMatching(/EACCES|EPERM/),
+    })
+
+    await writable(dir)
+    await writeFile(file, 'two', 'utf8')
+    await writeFile(join(dir, 'extra.md'), 'x', 'utf8')
+    expect(await readFile(file, 'utf8')).toBe('two')
+  })
 })
