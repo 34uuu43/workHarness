@@ -330,12 +330,18 @@ describe('闸门', () => {
   })
 
   it('跑中要批准：放行后同一会话照常收尾', async () => {
+    let release = (): void => {}
+    const answered = new Promise<void>((resolve) => {
+      release = resolve
+    })
     const exec: Executor = {
       kind: 'stub',
       capabilities: () => ['stream'],
       async cancel() {},
       async *run(req) {
         yield { kind: 'needs-approval', summary: '看一眼' }
+        // 真执行器是会话自己停在那里等答复；这里用一句显式放行模拟，别让状态窗口一瞬就过。
+        await answered
         const out = join(req.paths.work, '..', 'out')
         await mkdir(out, { recursive: true })
         await writeFile(join(out, 'summary.md'), 'ok\n', 'utf8')
@@ -345,9 +351,19 @@ describe('闸门', () => {
     const h = await harness(graph([node('root')]), exec)
     const done = h.scheduler.start()
     await until(() => h.scheduler.state(nodeId('root')) === 'awaiting-approval')
+    expect(h.scheduler.approvals()).toEqual([nodeId('root')])
     await h.scheduler.approve(nodeId('root'))
+    release()
     await done
     expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
+    expect((await kinds(h.dataRoot)).some((event) => event.kind === 'node-awaiting')).toBe(true)
+  })
+
+  it('已经收尾的节点再点放行不炸', async () => {
+    const h = await harness(graph([node('root')]), stub({ writes: { root: 'summary.md' } }))
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('root'))).toBe('succeeded')
+    await expect(h.scheduler.approve(nodeId('root'))).resolves.toBeUndefined()
   })
 
   it('assert 闸门不过就 failed', async () => {

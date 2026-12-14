@@ -170,7 +170,7 @@ nodes:
 - 池宽取自图上的 `concurrency.maxConcurrentSessions`，`start()` 时夹到硬顶 16 再 `resize`；收窄不打断在跑的。
 - 全 run 只有**一个** `SessionPool`，由 `SpawnController` 持有，调度器经 `runtime.controller.pool` 借用。静态节点与运行期 spawn 的子节点必须抢同一个池，两套池等于没有并发上限。
 - 运行期 spawn 出来的子节点也挂进**同一个调度器**（`launchSpawned()`），走同一套放行/记账/收产物，不在 spawn 回调里另起一条执行链。
-- 带 `human` 闸门的节点先落 `awaiting-approval` 并写 board，`approve()` 只把这一状态推回 `ready`。
+- 带 `human` 闸门的节点先落 `awaiting-approval` 并写 board，`approve()` 只把这一状态推回 `ready`。跑中求批准（执行器发 `needs-approval`）也是同一状态：会话自己停在那里等，人点慢一点、节点已经收尾了再点不报错，按已放行算。
 - `cancel()` 一次到底：`pending`→`blocked`、`ready`/`awaiting-approval`→`cancelled`、`running` 收 abort，run 记 `cancelled`；每个终态同时同步给 `SpawnController`，等着的父节点不会永远挂在 await 上。
 - 被取消可分为两种落点：执行前（含物化、上锁期间）判 `cancelled` 不启动；执行中由执行器以 `cancelled` 收尾。
 - 预算撞墙（token、`wallMs` 或 `diskBytes`）记 `budget-exceeded`，与普通失败区分。磁盘不能等收尾才量（进程可能先把盘撑爆）：每个工具落地后量一次 `out/`+`work/`（同一节点 1 秒最多一次），超了立刻掐会话；收尾再量一次兜底。`inbox/` 由 `pack-overflow` 单管，`agent/` 是宿主铺的配置（node_modules 就几 MB）不计入。

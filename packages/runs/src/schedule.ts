@@ -253,13 +253,22 @@ export class Scheduler {
     this.#pool.close()
   }
 
-  /** 人工闸门放行；只有 `awaiting-approval` 能动。 */
+  /**
+   * 人工闸门放行。
+   *
+   * 只有 `awaiting-approval` 需要动状态；跑中闸门是会话自己停在那里等的，
+   * 人点得慢一点、会话已经收尾了也很常见，那时再点一下不该炸——按已放行算。
+   * 真正没意义的只有还没开跑的 `pending`。
+   */
   async approve(id: NodeId): Promise<void> {
     const state = this.#states.get(id)
-    if (state !== 'awaiting-approval')
-      throw new NodeTransitionError(id, state ?? 'pending', 'running')
-    this.#move(id, 'ready')
-    this.#notify()
+    if (state === 'awaiting-approval') {
+      this.#move(id, 'ready')
+      this.#notify()
+      return
+    }
+    if (state !== undefined && state !== 'pending') return
+    throw new NodeTransitionError(id, state ?? 'pending', 'running')
   }
 
   /** 取消整 run：在跑的收 abort，没跑的直接掐掉。 */
