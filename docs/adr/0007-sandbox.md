@@ -1,6 +1,6 @@
 # ADR-0007 沙箱：进程围栏 + 写保护（I2）
 
-- 状态：**已采纳**（2026-12-09 批准，沙箱包已落地）
+- 状态：**已采纳**（2026-12-09 批准，沙箱包已落地；**只实现 Windows**，Linux 暂缓）
 - 日期：2026-12-09
 - 前置：ADR-0004、ADR-0005、ADR-0006
 - 依据：`docs/spikes/0001`（bash 一律绕得过权限闸门）
@@ -91,13 +91,15 @@ I1（`external_directory` 回调）只挡 read/write 工具。bash 是完整逃�
 
 另有一条同用户漏洞要记住：ACL 拦的是**当前用户**的写位，而 agent 的 bash 与之同用户，所以一个存心捣乱的节点可以自己 `icacls .. /grant` 把父目录解开。这挡的是"顺手写坏"，不是恶意。
 
-## 4. Linux 落地（M3 后段，仅 CLI）
+## 4. Linux 落地（暂缓，仅 CLI）
+
+随平台口径一起暂缓（ADR-0002 2026-12-14）。恢复时仍按下面的形状做，先有真机再动手。
 
 `bwrap` 或 `unshare` + bind mount：`inbox` ro、`out`/`work` rw、`--unshare-net` 关网。节点目录必须非 git 仓库这条同样适用。行为差异进下表。
 
-## 5. 平台差异表
+## 5. 平台差异表（Linux 一列是设计，未实现）
 
-| 能力       | Windows                     | Linux                |
+| 能力       | Windows（本期唯一实现）     | Linux（暂缓）        |
 | ---------- | --------------------------- | -------------------- |
 | 进程围栏   | Job Object（原生）          | cgroup v2            |
 | 写保护     | NTFS ACL                    | bind mount ro        |
@@ -124,7 +126,7 @@ Windows 上按进程关网要 WFP 或按路径的防火墙规则；`powershell.e
 
 - 正面：`inbox` 真的不可写，跨节点写坏不再可能；超时/崩溃不再留孤儿进程；内存有硬顶。
 - 负面：
-  - 要写原生绑定（`node-windows-job` 类）或走 napi，Windows/Linux 两套。
+  - 要写原生绑定（`node-windows-job` 类）或走 napi；Linux 一套随平台暂缓。
   - 建/收 ACL 有毫秒级开销，50 节点量级可忽略，但每个节点多一轮 `icacls` 调用。
   - 残留 ACL 会让"把 run 目录拷到别的机器"后权限错乱（SID 不存在）——归档前要 `icacls /reset`。
   - 只读会持续制造"某某工具要写缓存"的失败，例外清单会长。

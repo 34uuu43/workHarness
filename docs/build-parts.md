@@ -102,3 +102,15 @@ M4 约束：
 - 权限是声明式审计，不写成沙箱；dsh 插件只承诺装载与状态，不承诺功能。
 - `latest`、范围符、带目录哈希不符一律拒装；卸载残留报 `residue`，不静默。
 - 一次 run 内工具面不变，新工具要下一个节点才出现。
+
+## 平台收紧：只做 Windows（ADR-0002 §4，纯代码，先于下一次打包验收）
+
+口径已写进 ADR-0002 / `distribution.md` / `ci/README.md`；下面是把代码对齐，**不再扩大能力**。第 40 件合并前，文档里凡是"三平台"的说法都按过程态对待。
+
+40. `packages/platform/src/matrix.ts` 只保留 `win32-x64` 为支持项：表里其余三个 key 留着但标 `deferred`，`assertSupported` 对它们抛 `unsupported-platform` 并列出 `win32-x64`；`supportedKeys()` 只回 `win32-x64`；`doctor` 对暂缓平台给一行原因而不是红；`scripts/package.mjs` 的 `PLATFORMS` 收成单条（Node 件与 `opencode-ai` 的 `--os/--cpu` 跟着写死）；`.github/workflows/ci.yml` 的 `package` matrix 收到 `windows-latest`；`docs/distribution.md` 与 `roadmap` 里"待第 40 件"的过程态括注一并摘掉。验收：win32-x64 上 `boot`/`doctor`/`run` 照常；单测伪造 `process.platform/arch` 得到 `unsupported-platform`；`node scripts/package.mjs --platform linux-x64` 报"不在支持矩阵"；PR 上只剩一个 `package (windows-latest)`。
+
+约束：
+
+- 不删 Linux 代码路径，只把它降为"暂缓"，将来恢复时增量补真机验收。
+- `verify` 双平台测试腿不动（required check 不动规则集）。
+- 不得在文档里把暂缓平台写成"可用"或"即将支持"。
