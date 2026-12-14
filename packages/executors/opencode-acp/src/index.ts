@@ -12,10 +12,11 @@ import {
   type RunRequest,
 } from '@wh/contracts'
 import { fenceCapability, openFence, type Fence } from '@wh/sandbox'
-import { openSpawnBridge, type SpawnBridge } from './bridge.ts'
+import { openBridge, type Bridge } from './bridge.ts'
 import { writeAgentConfig, type PermissionTier } from './config.ts'
 import { mcpServerEntry } from './mcp.ts'
 import { AcpSession, type PermissionPolicy } from './session.ts'
+import { snapshotTools } from './tools.ts'
 
 /** 节点内存硬顶 1 GiB；进程数上限与 ADR-0007 的表一致。 */
 const MEMORY_BYTES = 1024 * 1024 * 1024
@@ -116,7 +117,10 @@ export class AcpExecutor extends BaseExecutor {
       req.depth,
     )
 
-    let bridge: SpawnBridge | null = null
+    let bridge: Bridge | null = null
+    const snapshot = snapshotTools(req.contract.tools ?? [], ctx.tools?.list() ?? [])
+    for (const name of snapshot.missing) ctx.log(`[tools] 契约里的工具没装机：${name}`)
+    const tools = ctx.tools
     let fence: Fence | null = null
     let onAbort: (() => void) | null = null
     /** 上一条工具调用是不是刚被拒；真机实测被拒后模型常直接收尾，得补一句话把轮次续上。 */
@@ -124,7 +128,18 @@ export class AcpExecutor extends BaseExecutor {
     let nudged = false
 
     try {
-      bridge = await openSpawnBridge(ctx.spawn)
+      bridge = await openBridge({
+        spawn: ctx.spawn,
+        ...(tools === undefined
+          ? {}
+          : {
+              tools: {
+                list: () => snapshot.tools,
+                call: (full: string, args: Record<string, unknown>) =>
+                  tools.call(full, args, ctx.signal),
+              },
+            }),
+      })
       fence = openFence({ memoryBytes: MEMORY_BYTES, maxProcesses: MAX_PROCESSES })
       this.#fences.set(key, fence)
       const bridgeUrl = bridge.url

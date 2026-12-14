@@ -10,6 +10,7 @@ import {
   type ProviderTable,
   type RunId,
 } from '@wh/contracts'
+import { toolHostFor, type ToolRegistry } from '@wh/extensions'
 import { compileFile, graphDir, graphPath, parseRef, pinOf, versionsIn } from '@wh/graph'
 import {
   Cas,
@@ -61,6 +62,8 @@ export interface RegressionOptions {
   readonly table?: ProviderTable
   readonly jobs?: number
   readonly requireAll?: boolean
+  /** 插件工具注册表；缺省就没有插件工具面。 */
+  readonly tools?: ToolRegistry
 }
 
 interface LoadedFixture {
@@ -201,6 +204,7 @@ export async function regression(options: RegressionOptions): Promise<Regression
     executor: options.executor(runGraph),
     frozen: (id) => packs.get(id),
     models,
+    ...(options.tools === undefined ? {} : { tools: toolHostFor(options.tools) }),
   })
 
   const gate = setInterval(() => {

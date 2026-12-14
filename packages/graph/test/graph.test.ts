@@ -131,6 +131,16 @@ describe('结构与契约规则各自拦得住', () => {
     const hit = findings.find((f) => f.code === 'need-parent')
     expect(hit?.line).toBe(lineOf(text, 'parent: root'))
   })
+
+  it('tool 名没有点：只给一条 warn，编译照过', () => {
+    const { findings } = codes('tool-shape.yaml')
+    const hit = findings.find((f) => f.code === 'tool-shape')
+    expect(hit?.level).toBe('warn')
+    expect(hit?.path).toBe('nodes[0].tool')
+    expect(() =>
+      compile(fixture('tool-shape.yaml').text, fixture('tool-shape.yaml').file),
+    ).not.toThrow()
+  })
 })
 
 describe('文本层只告警', () => {

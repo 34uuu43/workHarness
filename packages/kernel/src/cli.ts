@@ -425,21 +425,28 @@ program
           provider: opts.provider,
         })
 
-        const report = await regression({
-          dataRoot,
-          graphsRoot: root,
-          ref,
-          ...(model === undefined || model === '' ? {} : { override: model }),
-          table,
-          ...(opts.jobs === undefined ? {} : { jobs: opts.jobs }),
-          ...(opts.requireAll === true ? { requireAll: true } : {}),
-          executor: () =>
-            new AcpExecutor({
-              model: model === undefined || model === '' ? 'unused/unused' : model,
-              root: process.cwd(),
-              ...(table.size === 0 ? {} : { providers: table }),
-            }),
-        })
+        const kernel = await boot({ dataRoot })
+        let report: Awaited<ReturnType<typeof regression>>
+        try {
+          report = await regression({
+            dataRoot,
+            graphsRoot: root,
+            ref,
+            tools: kernel.ctx.tools,
+            ...(model === undefined || model === '' ? {} : { override: model }),
+            table,
+            ...(opts.jobs === undefined ? {} : { jobs: opts.jobs }),
+            ...(opts.requireAll === true ? { requireAll: true } : {}),
+            executor: () =>
+              new AcpExecutor({
+                model: model === undefined || model === '' ? 'unused/unused' : model,
+                root: process.cwd(),
+                ...(table.size === 0 ? {} : { providers: table }),
+              }),
+          })
+        } finally {
+          await kernel.dispose()
+        }
 
         if (opts.json === true) {
           console.log(JSON.stringify(report, null, 2))
@@ -491,7 +498,13 @@ program
   .option('--json', '收尾时输出 JSON')
   .action((graph: string, opts: RunOptions) =>
     guard(async () => {
-      if (!(await runGraph(graphFile(graph), opts)).ok) process.exitCode = 1
+      const kernel = await boot({ dataRoot: dataRootOf(opts.data) })
+      try {
+        const outcome = await runGraph(graphFile(graph), { ...opts, tools: kernel.ctx.tools })
+        if (!outcome.ok) process.exitCode = 1
+      } finally {
+        await kernel.dispose()
+      }
     })(),
   )
 
@@ -522,12 +535,21 @@ program
       if (ref === undefined) throw new Error('取不到图引用')
       const file = graphPath(resolveHome().graphs, ref.id, ref.version)
       if (!existsSync(file)) throw new Error(`图文件不在：${file}`)
-      const outcome = await runGraph(null, opts, {
-        dataRoot,
-        runId: old,
-        graph: await compileFile(file, resolveHome().graphs),
-      })
-      if (!outcome.ok) process.exitCode = 1
+      const kernel = await boot({ dataRoot })
+      try {
+        const outcome = await runGraph(
+          null,
+          { ...opts, tools: kernel.ctx.tools },
+          {
+            dataRoot,
+            runId: old,
+            graph: await compileFile(file, resolveHome().graphs),
+          },
+        )
+        if (!outcome.ok) process.exitCode = 1
+      } finally {
+        await kernel.dispose()
+      }
     })(),
   )
 

@@ -6,6 +6,7 @@ import { detect } from '@wh/platform'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { boot } from '../src/app.ts'
+import { runGraph } from '../src/execute.ts'
 
 let root: string
 let data: string
@@ -82,5 +83,58 @@ describe('开机装载插件', () => {
     expect(kernel.ctx.tools.list()).toEqual([])
     expect(kernel.host.list().map((view) => [view.name, view.status])).toEqual([['two', 'active']])
     await kernel.dispose()
+  })
+
+  it('runGraph 把注册表接到 tool 节点上', async () => {
+    await plugin(
+      'echo',
+      `export default (ctx) => {
+        ctx.tools.register({
+          name: 'echo',
+          description: '回声',
+          parameters: { type: 'object' },
+          run: async (args) => \`回声 \${(args['inputs'] ?? []).length} 份\`,
+        })
+      }
+`,
+    )
+    const kernel = await boot({ info: detect('win32', 'x64'), dataRoot: data })
+    const file = join(root, 'run.yaml')
+    await writeFile(
+      file,
+      `id: one-shot
+version: 1
+schemaVersion: 1
+title: 一个工具节点
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 5000, diskBytes: 100000 }
+nodes:
+  - id: publish
+    kind: tool
+    tool: echo.echo
+    contract:
+      objective: 回声
+      format: markdown
+      boundaries: [别编]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+`,
+      'utf8',
+    )
+
+    try {
+      const outcome = await runGraph(file, { data, yes: true, tools: kernel.ctx.tools })
+      expect(outcome.ok).toBe(true)
+      const summary = await readFile(
+        join(data, 'runs', outcome.runId, 'nodes', 'publish', 'out', 'summary.md'),
+        'utf8',
+      )
+      expect(summary).toContain('回声 0 份')
+    } finally {
+      await kernel.dispose()
+    }
   })
 })

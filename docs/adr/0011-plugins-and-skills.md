@@ -134,18 +134,31 @@ interface ToolCtx {
   readonly paths: { readonly work: string; readonly inbox: string; readonly out: string }
   readonly log: (line: string) => void
 }
+interface ToolDescriptor {
+  readonly name: string
+  readonly description: string
+  readonly parameters: Record<string, unknown>
+}
+interface ToolHost {
+  list(): readonly ToolDescriptor[]
+  call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string>
+}
 ```
 
 `ToolCtx.paths` 由调用点给：`tool` 节点给自己的三个目录，agent 节点给执行器同一份 `req.paths`。**工具只在这三个目录里读写**（是约定，不是围栏）；`args` 必须是对象，返回值是文本，≤ 64 KB（超了截断并注明）。
 
+执行器只拿 `ToolHost`（`RunCtx.tools`，可选），拿不到 `run`。面由宿主的 `toolHostFor(registry)` 装配并已收窄：`tool` 节点给整张面（它按名字精确挑一个），agent 节点只给 `contract.tools` 点名的，没写就是没有面。一个插件都没装时整张面是 `undefined`，执行器于是只挂自己的 `wh_spawn`。调度器在 `node-running` 之前取面，同一个节点整跑沿用这一份。
+
+注册表从哪来：`run` / `resume` / `regression` 先 `boot()` 内核，把 `kernel.ctx.tools` 交给 `runGraph`，收尾 `dispose()`；`daemon` 开机时建一次，退出时 dispose。
+
 出口两个：
 
-- **MCP**：`tools/list` = `wh_spawn` + 按本节点 `contract.tools` 过滤后的插件工具。桥（`packages/executors/opencode-acp/src/bridge.ts`）从只服务 `/spawn/<token>` 扩成 `/spawn/<token>`、`GET|POST /tools/<token>`：`tools/list` 在子进程里向桥要目录，`tools/call` 把 `{ name, args }` POST 回去。token 一次一节点，子进程 env 从 `WH_SPAWN_URL` 换成 `WH_BRIDGE_URL`（带 token 的基址，自己拼 `/spawn`、`/tools`）；目录在会话建立时按 `contract.tools` 快照，之后注册表变了也不改本次列表。
+- **MCP**：`tools/list` = `wh_spawn` + 按本节点 `contract.tools` 过滤后的插件工具。桥（`packages/executors/opencode-acp/src/bridge.ts`）从只服务 `/spawn/<token>` 扩成 `/spawn/<token>`、`GET|POST /tools/<token>`：`tools/list` 在子进程里向桥要目录，`tools/call` 把 `{ name, args }` POST 回去；目录项同时带注册表全名，子进程调用前先按拍平名换回全名。token 一次一节点，子进程 env 从 `WH_SPAWN_URL` 换成 `WH_BRIDGE_URL`（带 token 的基址，自己拼 `/spawn`、`/tools`）；目录在会话建立时按 `contract.tools` 快照，之后注册表变了也不改本次列表，抢不到快照时也只打一次父进程。
 - **`tool` 节点**：`tool:` 必须按 `<plugin>.<tool>` 精确匹配并调用，`args` 取节点 `inputs` 的已物化路径拼成 `{ inputs: [...] }`；结果写 `out/summary.md`。找不到工具 → `tool-not-found`（不可重试）；名字里没有 `.` 且注册表为空时仍走旧的"拼 inbox 写 summary"兜底，并在日志说明。
 
 工具调用超时取 manifest `timeoutMs`，到点 abort 并按 `plugin-timeout` 记失败（可重试一次由调度器的普通重试负责）；跑被外部取消（墙钟/停机）只抛错、不算故障。
 
-没写 `contract.tools` 的 agent 节点，面上只有 `wh_spawn` + `wh_plugin` + `wh_skill`；写了才多出被点名的插件工具。
+没写 `contract.tools` 的 agent 节点只挂执行器自己的入口（目前是 `wh_spawn`；`wh_plugin` / `wh_skill` 随 39 补上）；写了才多出被点名的插件工具。
 
 ### 3.5 熔断
 

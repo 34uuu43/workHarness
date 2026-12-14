@@ -4,6 +4,7 @@ import type { GraphId, NodeId, RunId, SkillName } from './ids.ts'
 import type { ContextPack } from './packet.ts'
 import type { CodedError } from './result.ts'
 import type { SpawnRequest, SpawnResult } from './spawn.ts'
+import type { ToolHost } from './tool.ts'
 
 /** 硬预算。触顶即 kill，不询问。 */
 export interface Budget {
@@ -113,6 +114,11 @@ export interface RunCtx {
   readonly log: (line: string) => void
   /** 父节点调 `wh_spawn` 时的回调；由调度器实现，执行器只负责转发。 */
   readonly spawn: (request: SpawnRequest) => Promise<SpawnResult>
+  /**
+   * 本节点的插件工具面（已按 `contract.tools` 收窄）。没装插件时没有这一项，
+   * 执行器就只挂自己的 `wh_spawn`。
+   */
+  readonly tools?: ToolHost
 }
 
 export interface Executor {

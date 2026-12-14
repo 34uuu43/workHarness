@@ -12,16 +12,18 @@ import {
   type GraphDef,
   type Node,
   type NodeId,
+  type NodePaths,
   type NodeState,
   type RunEvent,
   type RunId,
   type SpawnRequest,
+  type ToolHost,
   type Usage,
 } from '@wh/contracts'
 import { readOnly, resetTree, seal, unseal, writable } from '@wh/sandbox'
 import { commitOutputs } from './commit.ts'
 import { ledgerResolver, type SpawnRuntime } from './host.ts'
-import { casRoot, inboxDir, nodeDir, nodesRoot, outDir, runDir } from './layout.ts'
+import { casRoot, nodeDir, nodesRoot, outDir, runDir } from './layout.ts'
 import type { SessionPool } from './lease.ts'
 import { materialize } from './materialize.ts'
 import { ReplayDivergedError, type SpawnNode } from './spawn.ts'
@@ -85,6 +87,15 @@ export interface SchedulerOptions {
    * 不在表里的节点（host、动态子节点）由执行器兜底；动态子节点继承父节点的模型。
    */
   readonly models?: ReadonlyMap<NodeId, string>
+  /**
+   * 本节点能用的插件工具面；`undefined` = 只有执行器自己的入口。
+   * `tool` 节点靠它派发，agent 节点靠它挂 MCP 目录。
+   */
+  readonly tools?: (
+    node: Node,
+    paths: NodePaths,
+    log: (line: string) => void,
+  ) => ToolHost | undefined
 }
 
 /**
@@ -343,10 +354,19 @@ export class Scheduler {
       this.#move(node.id, 'running')
 
       try {
+        const paths: NodePaths = {
+          work: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/work`,
+          inbox: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/inbox`,
+          out: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/out`,
+        }
+        const logNode = (line: string): void => void this.#appendLog(node.id, line)
+        const tools = this.options.tools?.(node, paths, logNode)
+
         await this.options.runtime.board({
           kind: 'node-running',
           node: node.id,
           executor: node.kind === 'agent' ? this.options.executor.kind : 'host',
+          tools: (tools?.list().map((tool) => tool.name) ?? []).sort(),
         })
         const budget = { ...this.options.graph.budget, ...node.budget }
         const frozen = this.options.frozen?.(node.id)
@@ -358,6 +378,7 @@ export class Scheduler {
           budget,
           resolve: ledgerResolver(this.options.runtime.ledger),
           ...(frozen === undefined ? {} : { frozen }),
+          ...(tools === undefined ? {} : { tools: tools.list() }),
         })
         await this.options.runtime.board({
           kind: 'pack-frozen',
@@ -381,7 +402,7 @@ export class Scheduler {
 
         // `join`/`tool` 在宿主进程内跑，不占会话、不烧 token。
         if (node.kind !== 'agent') {
-          await this.#hostRun(node)
+          await this.#hostRun(node, paths, abort.signal, tools)
           return
         }
 
@@ -399,11 +420,7 @@ export class Scheduler {
               ...(node.parent === undefined ? {} : { spawnedBy: node.parent }),
               graph: { id: this.options.graph.id, version: this.options.graph.version },
               depth: this.#depth(node.id),
-              paths: {
-                work: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/work`,
-                inbox: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/inbox`,
-                out: `${nodeDir(this.options.dataRoot, this.options.runId, node.id)}/out`,
-              },
+              paths,
               pack,
               contract: node.contract,
               ...(model === undefined ? {} : { model }),
@@ -414,6 +431,7 @@ export class Scheduler {
             {
               signal: abort.signal,
               log: (line) => void this.#appendLog(node.id, line),
+              ...(tools === undefined ? {} : { tools }),
               spawn: async (request) => {
                 try {
                   return await this.options.runtime.controller.spawn(node.id, request)
@@ -520,27 +538,62 @@ export class Scheduler {
   }
 
   /**
-   * `join`/`tool` 的宿主实现：把 inbox 里的输入按文件名顺序拼成 `out/summary.md`。
-   * `join` 是确定性汇总，`tool` 先走同一条路（工具注册表未接）。
+   * `join`/`tool` 的宿主实现。
+   *
+   * `join` 把 inbox 里的输入按文件名顺序拼成 `out/summary.md`。
+   *
+   * `tool` 先按 `<plugin>.<tool>` 精确找注册表：找到就调，`args` 是
+   * `{ inputs: [<inbox 里已物化的绝对路径>…] }`，返回文本写成 summary。
+   * 找不到 → `tool-not-found`，不重试。只有"名字里没有 `.` 且一个插件都没装"才
+   * 退回旧的拼接，并在 acp.log 里说明一句。
    */
-  async #hostRun(node: Node): Promise<void> {
+  async #hostRun(
+    node: Node,
+    paths: NodePaths,
+    signal: AbortSignal,
+    tools: ToolHost | undefined,
+  ): Promise<void> {
     const id = node.id
-    const inbox = inboxDir(this.options.dataRoot, this.options.runId, id)
-    const out = outDir(this.options.dataRoot, this.options.runId, id)
+    const inbox = paths.inbox
+    const out = paths.out
     await mkdir(out, { recursive: true })
 
     const files = (await readdir(inbox).catch(() => [] as string[])).sort()
-    const sections: string[] = []
-    for (const file of files) {
-      const text = await readFile(join(inbox, file), 'utf8').catch(() => '')
-      sections.push(`## ${file}\n\n${text.trim()}\n`)
-    }
-    const head =
-      node.kind === 'join' ? `# 汇总：${files.length} 份输入` : `# ${node.tool ?? 'tool'} 产出`
     const limit =
       node.outputs.find((output) => output.path === 'summary.md')?.maxBytes ?? SUMMARY_MAX_BYTES
-    const body = clampSummary(`${head}\n\n${sections.join('\n')}`, limit)
-    await writeFile(join(out, 'summary.md'), body, 'utf8')
+
+    const tool = node.tool ?? ''
+    if (node.kind === 'tool' && tools !== undefined && tools.list().some((d) => d.name === tool)) {
+      let text: string
+      try {
+        text = await tools.call(tool, { inputs: files.map((file) => join(inbox, file)) }, signal)
+      } catch (error) {
+        return this.#fail(id, codeOf(error), messageOf(error))
+      }
+      await writeFile(join(out, 'summary.md'), clampSummary(text, limit), 'utf8')
+    } else {
+      if (node.kind === 'tool') {
+        const legacy = tools === undefined && !tool.includes('.')
+        if (legacy) {
+          await this.#appendLog(id, `! 一个插件都没装，\`${tool}\` 走拼 inbox 的旧兜底`)
+        } else {
+          const suffix = tools === undefined ? '（一个插件都没装）' : ''
+          return this.#fail(id, 'tool-not-found', `没有工具：${tool}${suffix}`)
+        }
+      }
+      const sections: string[] = []
+      for (const file of files) {
+        const text = await readFile(join(inbox, file), 'utf8').catch(() => '')
+        sections.push(`## ${file}\n\n${text.trim()}\n`)
+      }
+      const head =
+        node.kind === 'join' ? `# 汇总：${files.length} 份输入` : `# ${node.tool ?? 'tool'} 产出`
+      await writeFile(
+        join(out, 'summary.md'),
+        clampSummary(`${head}\n\n${sections.join('\n')}`, limit),
+        'utf8',
+      )
+    }
 
     const assertError = await this.#assertGate(node)
     if (assertError !== null) return this.#fail(id, 'assert-failed', assertError)

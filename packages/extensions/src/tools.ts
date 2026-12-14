@@ -1,6 +1,15 @@
 import { Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
-import { MAX_TOOL_TEXT, isToolName, type Tool, type ToolCtx } from '@wh/contracts'
+import {
+  MAX_TOOL_TEXT,
+  isToolName,
+  type Node,
+  type NodePaths,
+  type Tool,
+  type ToolCtx,
+  type ToolDescriptor,
+  type ToolHost,
+} from '@wh/contracts'
 
 import { ExtensionError } from './errors.ts'
 
@@ -86,6 +95,17 @@ export class ToolRegistry extends Service {
     return this.entries.get(fullName)?.tool
   }
 
+  /** 目录用视图：只有名字、说明与参数表。 */
+  describe(fullName: string): ToolDescriptor | undefined {
+    const entry = this.entries.get(fullName)
+    if (entry === undefined) return undefined
+    return {
+      name: fullName,
+      description: entry.tool.description,
+      parameters: entry.tool.parameters,
+    }
+  }
+
   namesOf(plugin: string): string[] {
     return this.list().filter((name) => this.entries.get(name)?.plugin === plugin)
   }
@@ -142,4 +162,35 @@ export function dropTools(registry: ToolRegistry, plugin: string): number {
     if (registry.unregister(name)) dropped += 1
   }
   return dropped
+}
+
+/** 装配工具面只需要节点的这三样。 */
+export type ToolNodeView = Pick<Node, 'id' | 'kind' | 'tool' | 'contract'>
+
+/**
+ * 给调度器的工具面工厂。agent 节点只有写了 `contract.tools` 才给面；
+ * `tool` 节点给整张面 —— 它要按名字精确挑一个，缺了才好报 `tool-not-found`。
+ * 一个插件都没装时给 `undefined`，`tool` 节点于是走旧的拼 summary 兜底。
+ */
+export function toolHostFor(
+  registry: ToolRegistry,
+): (node: ToolNodeView, paths: NodePaths, log: (line: string) => void) => ToolHost | undefined {
+  return (node, paths, log) => {
+    if (registry.list().length === 0) return undefined
+    const allow = node.kind === 'tool' ? null : new Set(node.contract.tools ?? [])
+    if (allow !== null && allow.size === 0) return undefined
+
+    const pick = (): ToolDescriptor[] =>
+      registry.list().flatMap((name) => {
+        if (allow !== null && !allow.has(name)) return []
+        const descriptor = registry.describe(name)
+        return descriptor === undefined ? [] : [descriptor]
+      })
+
+    return {
+      list: pick,
+      call: (name, args, signal) =>
+        registry.call(name, args, { signal, node: node.id, paths, log }),
+    }
+  }
 }

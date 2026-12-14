@@ -11,6 +11,7 @@ import {
   type RunId,
 } from '@wh/contracts'
 import { AcpExecutor } from '@wh/executor-acp'
+import { toolHostFor, type ToolRegistry } from '@wh/extensions'
 import {
   compileFile,
   formatReport,
@@ -86,6 +87,8 @@ export interface RunOptions {
   readonly runId?: RunId
   /** 外部掐断（条目墙钟）：等同于 `scheduler.cancel()`。 */
   readonly signal?: AbortSignal
+  /** 插件工具注册表；缺省（回归、测试）就没有插件工具面。 */
+  readonly tools?: ToolRegistry
 }
 
 export interface RunContext {
@@ -222,6 +225,7 @@ export async function runGraph(
       ...(table.size === 0 ? {} : { providers: table }),
     }),
     models,
+    ...(opts.tools === undefined ? {} : { tools: toolHostFor(opts.tools) }),
   })
 
   console.log(`run ${runId}  ${graph.id}@${graph.version}  data=${dataRoot}`)

@@ -7,6 +7,7 @@ import { graphPath } from '@wh/graph'
 import { resolveHome } from '@wh/platform'
 import { daemonLock, Queue, tmpRoot, type QueueEntry } from '@wh/queue'
 import { Cas, casRoot, readBoard, runsRoot } from '@wh/runs'
+import { boot, type KernelHandle } from './app.ts'
 import { dataRootOf, compileChecked, runGraph } from './execute.ts'
 import { createNotifier } from './notify.ts'
 import { startTriggers, type Triggers } from './triggers.ts'
@@ -183,9 +184,14 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
 
   let triggers: Triggers | undefined
   let failed = false
+  let kernel: KernelHandle | null = null
   try {
+    // 插件进程与 daemon 同寿：装一次，之后每条 run 都拿到同一张工具面。
+    kernel = await boot({ dataRoot })
+    const tools = kernel.ctx.tools
     const pass = {
       data: dataRoot,
+      tools,
       ...(opts.model === undefined || opts.model === '' ? {} : { model: opts.model }),
       ...(opts.connections === undefined ? {} : { connections: opts.connections }),
       ...(opts.provider === undefined ? {} : { provider: opts.provider }),
@@ -442,6 +448,7 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
       console.log('daemon 退出')
     }
   } finally {
+    await kernel?.dispose()
     await releaseLock(lock)
   }
 

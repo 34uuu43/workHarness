@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { nodeId, runId, type RunEvent, type RunRequest } from '@wh/contracts'
-import { openSpawnBridge } from '../src/bridge.ts'
+import { nodeId, runId, type RunEvent, type RunRequest, type ToolHost } from '@wh/contracts'
+import { openBridge } from '../src/bridge.ts'
 import { checkModel, tierFor } from '../src/config.ts'
 import { AcpExecutor } from '../src/index.ts'
 import { SPAWN_TOOL } from '../src/mcp.ts'
@@ -34,14 +34,19 @@ async function workspace() {
   }
 }
 
-const request = (paths: RunRequest['paths'], depth = 0): RunRequest => ({
+const request = (paths: RunRequest['paths'], depth = 0, tools?: string[]): RunRequest => ({
   runId: rid,
   nodeId: nodeId('web'),
   graph: { id: 'g' as RunRequest['graph']['id'], version: 1 },
   depth,
   paths,
   pack: { node: nodeId('web'), depth, createdAt: 0, entries: [], totalBytes: 0, manifestSha: 'x' },
-  contract: { objective: '核对', format: 'markdown', boundaries: ['只读'] },
+  contract: {
+    objective: '核对',
+    format: 'markdown',
+    boundaries: ['只读'],
+    ...(tools === undefined ? {} : { tools }),
+  },
   skills: [],
   budget: { tokens: 1000, wallMs: 10_000, diskBytes: 1024 },
   env: {},
@@ -51,11 +56,13 @@ async function collect(
   executor: AcpExecutor,
   req: RunRequest,
   signal = new AbortController().signal,
+  tools?: ToolHost,
 ): Promise<RunEvent[]> {
   const events: RunEvent[] = []
   for await (const event of executor.run(req, {
     signal,
     log: () => {},
+    ...(tools === undefined ? {} : { tools }),
     spawn: async () => ({ state: 'rejected', code: 'bad-name', message: '桩' }),
   })) {
     events.push(event)
@@ -123,9 +130,81 @@ describe('执行一轮', () => {
     const created = sent.find((message) => message['method'] === 'session/new') as {
       params: { mcpServers: { env: { name: string; value: string }[] }[] }
     }
-    expect(created.params.mcpServers[0]?.env.some((item) => item.name === 'WH_SPAWN_URL')).toBe(
+    expect(created.params.mcpServers[0]?.env.some((item) => item.name === 'WH_BRIDGE_URL')).toBe(
       true,
     )
+  })
+
+  it('契约点名的工具挂到桥上，目录按会话快照钉住', async () => {
+    const { root, work, inbox, out } = await workspace()
+    const executor = new AcpExecutor(fake(root, 'hang'))
+    let names = ['echo.a']
+    const seen: { name: string; args: Record<string, unknown> }[] = []
+    const host: ToolHost = {
+      list: () =>
+        names.map((name) => ({
+          name,
+          description: '回声',
+          parameters: { type: 'object' },
+        })),
+      call: async (name, args) => {
+        seen.push({ name, args })
+        return `回了 ${name}`
+      },
+    }
+
+    const abort = new AbortController()
+    const running = collect(
+      executor,
+      request({ work, inbox, out }, 0, ['echo.a']),
+      abort.signal,
+      host,
+    )
+
+    // 等执行器把会话建起来，从 session/new 里拿带 token 的基址。
+    const findBase = async (): Promise<string> => {
+      for (let tries = 0; tries < 200; tries += 1) {
+        const text = await readFile(join(root, 'in.log'), 'utf8').catch(() => '')
+        const created = text
+          .split('\n')
+          .filter((line) => line.trim() !== '')
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .find((message) => message['method'] === 'session/new')
+        const env =
+          (
+            created?.['params'] as
+              { mcpServers?: { env?: { name: string; value: string }[] }[] } | undefined
+          )?.mcpServers?.[0]?.env ?? []
+        const hit = env.find((item) => item.name === 'WH_BRIDGE_URL')
+        if (hit !== undefined) return hit.value
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      throw new Error('等不到 session/new 里的 WH_BRIDGE_URL')
+    }
+
+    try {
+      const base = await findBase()
+      const first = (await (await fetch(`${base}/tools`)).json()) as { tools: { name: string }[] }
+      expect(first.tools.map((tool) => tool.name)).toEqual(['wh_echo_a'])
+
+      // 注册表后来变了，本次会话不动。
+      names = ['echo.b']
+      const second = (await (await fetch(`${base}/tools`)).json()) as { tools: { name: string }[] }
+      expect(second.tools.map((tool) => tool.name)).toEqual(['wh_echo_a'])
+
+      const called = (await (
+        await fetch(`${base}/tools`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name: 'echo.a', args: { inputs: ['i'] } }),
+        })
+      ).json()) as { text: string }
+      expect(called.text).toBe('回了 echo.a')
+      expect(seen).toEqual([{ name: 'echo.a', args: { inputs: ['i'] } }])
+    } finally {
+      abort.abort()
+      await running
+    }
   })
 
   it('权限回调按路径策略答：bash 与 inbox 放行，越界拒绝', async () => {
@@ -233,16 +312,18 @@ describe('执行一轮', () => {
 describe('MCP 回调口', () => {
   it('列出 wh_spawn，工具调用能打回父进程', async () => {
     const seen: unknown[] = []
-    const bridge = await openSpawnBridge(async (req) => {
-      seen.push(req)
-      return { state: 'spawned', nodeId: nodeId('web/verify-1') }
+    const bridge = await openBridge({
+      spawn: async (req) => {
+        seen.push(req)
+        return { state: 'spawned', nodeId: nodeId('web/verify-1') }
+      },
     })
 
     const child = spawn(
       process.execPath,
       ['--import', 'tsx', join(import.meta.dirname, '../src/mcp-entry.ts')],
       {
-        env: { ...process.env, WH_SPAWN_URL: bridge.url },
+        env: { ...process.env, WH_BRIDGE_URL: bridge.url },
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
       },
