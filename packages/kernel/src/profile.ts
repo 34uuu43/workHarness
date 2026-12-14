@@ -4,7 +4,7 @@ import { assertSupported, detect } from '@wh/platform'
 export interface Profile {
   readonly name: string
   readonly requires: readonly Feature[]
-  /** 允许装配的插件包名，空数组 = 只有内核。 */
+  /** 允许装配的插件名（收窄用）；空数组 = 装全部已启用的。 */
   readonly plugins: readonly string[]
 }
 

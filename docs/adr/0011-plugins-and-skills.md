@@ -81,7 +81,7 @@ interface PluginCtx {
   readonly log: (line: string) => void
   readonly wh: {
     readonly dataRoot: string
-    readonly dir: string // 插件自己的目录，只读
+    readonly dir: string // 插件自己的目录；写只经 fs.write
     fs: {
       read(rel: string): Promise<Buffer>
       write(rel: string, data: string | Buffer): Promise<void>
@@ -111,13 +111,13 @@ interface PluginCtx {
 }
 ```
 
-`wh.fs` 只落在插件自己目录内（相对路径、禁止 `..` 逃出）；没声明 `fs:read`/`fs:write` 时对应方法抛 `EACCES`（`permission-denied`）。`wh.fetch`/`wh.exec`/`wh.env` 同理按 `net`/`exec`/`env` 放行，`wh.exec` 的 cwd 缺省是本节点 `work`。
+`wh.fs` 只落在插件自己目录内（相对路径、禁止 `..` 逃出）；没声明 `fs:read`/`fs:write` 时对应方法抛 `EACCES`（`permission-denied`）。`wh.fetch`/`wh.exec`/`wh.env` 同理按 `net`/`exec`/`env` 放行；`wh.exec` 的 cwd 缺省是插件自己的目录（工具节点给的是 `ToolCtx.paths`，要 `work` 就显式传 `cwd`）。
 
 **dsh 兼容**：装了 dsh 包只保证"按 Cordis 插件装载"，`inject` 的服务在自家树里不存在时 Cordis 会停 `PENDING`。`plugin list` 必须把 `pending: <服务名>` 原样打出来，不许写成"已可用"。
 
 ### 3.4 工具注册表与工具面
 
-新服务 `ctx.tools`（`packages/extensions`）：`register(tool)`（返回 disposer，重名抛错）、`list()`、`get(name)`、`call(name, args, toolCtx)`。插件拿到的是**限定版** `register`：名字不在它 manifest 的 `tools` 里直接抛 `undeclared-tool`。
+新服务 `ctx.tools`（`packages/extensions` 的 `ToolRegistry`）：内核侧 `register(plugin, tool)`（拼全名，重名抛 `tool-conflict`）、`list()`、`get(fullName)`、`call(fullName, args, toolCtx)`、`bind(plugin, declared, timeoutMs)`。插件拿到的是 `bind` 出来的**限定版** `register(tool)`（返回 disposer）：名字不在它 manifest 的 `tools` 里直接抛 `undeclared-tool`。
 
 工具契约（`packages/contracts`，纯类型）：
 
@@ -143,7 +143,7 @@ interface ToolCtx {
 - **MCP**：`tools/list` = `wh_spawn` + 按本节点 `contract.tools` 过滤后的插件工具。桥（`packages/executors/opencode-acp/src/bridge.ts`）从只服务 `/spawn/<token>` 扩成 `/spawn/<token>`、`GET|POST /tools/<token>`：`tools/list` 在子进程里向桥要目录，`tools/call` 把 `{ name, args }` POST 回去。token 一次一节点，子进程 env 从 `WH_SPAWN_URL` 换成 `WH_BRIDGE_URL`（带 token 的基址，自己拼 `/spawn`、`/tools`）；目录在会话建立时按 `contract.tools` 快照，之后注册表变了也不改本次列表。
 - **`tool` 节点**：`tool:` 必须按 `<plugin>.<tool>` 精确匹配并调用，`args` 取节点 `inputs` 的已物化路径拼成 `{ inputs: [...] }`；结果写 `out/summary.md`。找不到工具 → `tool-not-found`（不可重试）；名字里没有 `.` 且注册表为空时仍走旧的"拼 inbox 写 summary"兜底，并在日志说明。
 
-工具调用超时取 manifest `timeoutMs`，到点 abort 并按 `tool-timeout` 记失败（可重试一次由调度器的普通重试负责）。
+工具调用超时取 manifest `timeoutMs`，到点 abort 并按 `plugin-timeout` 记失败（可重试一次由调度器的普通重试负责）；跑被外部取消（墙钟/停机）只抛错、不算故障。
 
 没写 `contract.tools` 的 agent 节点，面上只有 `wh_spawn` + `wh_plugin` + `wh_skill`；写了才多出被点名的插件工具。
 

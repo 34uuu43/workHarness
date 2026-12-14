@@ -214,6 +214,9 @@ importers:
 
   packages/extensions:
     dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 4.1.0
+        version: 4.1.0
       '@wh/contracts':
         specifier: workspace:*
         version: link:../contracts

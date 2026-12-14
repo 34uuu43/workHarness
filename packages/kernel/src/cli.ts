@@ -31,7 +31,7 @@ import {
 import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
 import { isQueueState, newEntryId, Queue, QUEUE_STATES } from '@wh/queue'
 import type { ExtensionKind } from '@wh/extensions'
-import { install, list, remove, shortSha, sourceText } from '@wh/extensions'
+import { install, list, remove, setEnabled, shortSha, sourceText } from '@wh/extensions'
 import { nodeDir, readBoard, Cas, casRoot, type BoardEvent } from '@wh/runs'
 import { boot } from './app.ts'
 import { connectionTable } from './connections.ts'
@@ -751,8 +751,8 @@ function extensionCommands(kind: ExtensionKind): void {
     .command(kind)
     .description(
       kind === 'plugin'
-        ? '插件：安装、列表、卸载（不执行插件代码）'
-        : 'skill：安装、列表、卸载（不执行 skill）',
+        ? '插件：安装、列表、启停、卸载（不执行插件代码）'
+        : 'skill：安装、列表、启停、卸载（不执行 skill）',
     )
 
   group
@@ -811,6 +811,9 @@ function extensionCommands(kind: ExtensionKind): void {
           console.log(
             `${entry.name}  ${entry.entry.version}  ${sha}  ${sourceText(entry.entry.source)}  ${entry.state}`,
           )
+          if (entry.state === 'quarantined') {
+            console.log(`  注意：隔离中，确认后跑 \`harness ${kind} enable ${entry.name} --reset\``)
+          }
         }
         if (entries.length === 0) console.log('（空）')
       })(),
@@ -826,6 +829,33 @@ function extensionCommands(kind: ExtensionKind): void {
         console.log(`已移除 ${kind} ${result.name}@${result.version}`)
         for (const note of result.notes) console.log(`注意：${note}`)
         console.log('在途工具调用不等；目录已删只影响下一次调用。')
+      })(),
+    )
+
+  group
+    .command('enable <name>')
+    .description('允许装载；隔离中的要加 --reset')
+    .option('--data <dir>', '数据根目录')
+    .option('--reset', '清故障计数与隔离标记')
+    .action((name: string, opts: { data?: string; reset?: boolean }) =>
+      guard(async () => {
+        const result = await setEnabled(dataRootOf(opts.data), kind, name, true, {
+          ...(opts.reset === true ? { reset: true } : {}),
+        })
+        console.log(`已启用 ${kind} ${result.name}${result.reset ? '（计数已清）' : ''}`)
+        console.log('下次装载生效；热加载在后续部件接上。')
+      })(),
+    )
+
+  group
+    .command('disable <name>')
+    .description('禁止装载，目录与 lock 条目保留')
+    .option('--data <dir>', '数据根目录')
+    .action((name: string, opts: { data?: string }) =>
+      guard(async () => {
+        const result = await setEnabled(dataRootOf(opts.data), kind, name, false)
+        console.log(`已停用 ${kind} ${result.name}`)
+        console.log('下次装载生效；在途会话不受影响。')
       })(),
     )
 }
