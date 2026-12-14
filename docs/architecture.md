@@ -6,7 +6,7 @@
 ## 1. 分层
 
 ```
-L5 界面        board（图 + 节点状态）· Windows: TUI/Web/HTTP/ACP/CLI · Linux: 仅 CLI/ACP
+L5 界面        board（图 + 节点状态）· TUI/Web/HTTP/ACP/CLI（本期只交付 Windows）
 L4 扩展        plugins/ · skills/（manifest、目录哈希、独立 ctx、熔断、按节点注入；ADR-0011）
 L3 自动化      triggers（cron/at/watch/webhook/event）· 持久队列 · 重试退避 · 并发与预算 · 终态通知
 L2 图          graph DSL · 版本 · 迁移 · 输入边物化 · 深度降权 · 节点闸门 · 产物契约
@@ -198,7 +198,7 @@ packages/
   executors/
     opencode-acp/  # 已实现。每节点一个新 ACP 会话，cwd=work，权限档按 depth
     opencode-cli/  # 计划
-    dsh-native/    # 计划（进程内，arm64 默认关）
+    dsh-native/    # 计划（进程内；M5）
   board/         # 图与状态视图（计划）
 graphs/          # 图定义：<id>/v<N>.yaml（发布后只读）+ fixtures 回放录制
 ```
@@ -248,7 +248,7 @@ interface Executor {
 
 - 目录式应用：`app/`（只读：运行时 + 依赖 + opencode 二进制）+ `data/`（可写：plugins、skills、runs）。
 - 自带 Node 22 运行时；启动按 `platform/arch` 校验能力表，不支持直接报错。
-- Windows 出 NSIS 安装器；linux-x64/arm64 出 `tar.gz`（+ 可选 `.deb`/systemd user unit），仅 CLI。
+- **本期只出 `win32-x64`**：NSIS 安装器 + zip。linux-x64 / linux-arm64 / win32-arm64 暂缓，启动即报 `unsupported-platform`（ADR-0002 §4/§6；代码收窄见 `build-parts.md` 第 40 件）。
 - 升级只替换 `app/`；`data/` 是用户信任边界，插件校验在此落地。
 
 ## 8. 已知弱项
@@ -259,5 +259,6 @@ interface Executor {
 - 大图（>500 节点）需要并发上限、按层聚合的 board、work 目录回收；首版超 500 拒跑、超 100 警告。
 - 会话是按条数配额的（`MAX_SESSIONS_PER_RUN=200`），不按 token 预扣，所以一个节点跑飞只会撞并发和墙钟，不会逐 token 掐。
 - Windows 上 `inbox` 已用 NTFS ACL 写成只读（`DENY(WD,AD,DC)`），但读隔离、出网仍无拦截；真要硬隔离还得上 WSL2/容器。
+- 非 Windows 平台没有产物也没有真机验证（linux 侧沙箱全是设计，ADR-0007 §4）。
 - 首版单机，无分布式；无图可视化编辑（YAML 为真源）。
 - 插件进程内装载，等于本机权限：`permissions` 只是声明式审计，绕过去没人拦。热加载靠 `fs.watch`，网络盘/容器挂载可能不触发。

@@ -38,15 +38,15 @@
 - 进展：参考图整条链用真模型连跑 3 次成功（`web`/`docs` 真开会话，`digest` 闸门自动放行后按 8192 上限截断，`publish` 落盘，run `succeeded`）；中途一张 `docs` 因翻目录耗尽回合没写 summary，据此把权限闸门放宽到安装根并提示「别翻 node_modules」。拒绝码三个都真机验过：`MAX_NODES=1` → `node-limit-reached`、`MAX_SESSIONS_PER_RUN=1` → `session-limit-reached`、篡改记录入参哈希后 `resume` → `replay-diverged` 且 run `failed`；前两次父节点都正常收尾、run `succeeded`。`resume` 之前会另开新 run，已修成追加到原 run。闸门也真机走过一遍：`scripts/gate-check.ts` 停在 `awaiting-approval` 后取消（记 `cancelled`），`resume` 自动放行跑完 `succeeded`。`inbox` 写保护在 run 进行中实查过 ACL（DENY CreateFiles/AppendData）并试写被拒；run 后 `out/` 只有 `summary.md`。后补的两道也真机走过：闸门停住时宿主试写 `nodes/`、`cas/` 都被拒（run 后全部可写、整棵 data 能删净）；`diskBytes=32768` 下节点写完 512 KB 当场被掐、记 `budget-exceeded`。`git push` 拒绝与按深度收窄子节点数只有单测；`git push` 让真模型推过两次，都是 `[perm] reject` 后收尾，据此加了「被拒就补一句续上」（见 ADR-0005 §4.1），补完后同一场景能写出被拒说明并 `succeeded`
 - **验收**：参考图连跑 3 次；`web` 的 `out/` 只有自己声明的产物、`inbox` 写不进去；父节点 spawn 出的子节点在 `board` 里按 spawner 缩进归组；把会话配额调到 2 后 spawn 第 3 个 agent 返回 `session-limit-reached` 而不是崩；把 `MAX_NODES` 调到 1 后 spawn 返回 `node-limit-reached`；任一 spawn 入参被改后回放报 `replay-diverged`；故意漏填契约、超包、删 summary 各被拦一次；闸门中断后可恢复。<br>以上除「超包只在运行期拦（`pack-overflow`，lint 看不到图入参大小）」外均已在真机走过一遍。**已知洞**：bash 仍能读兄弟目录、能出网（`spikes/0001`）。
 
-## M1.5 分发与平台（可与 M1 并行）
+## M1.5 分发与平台（只做 Windows）
 
-方案与验收步骤见 `docs/distribution.md`。
+方案与验收步骤见 `docs/distribution.md`。平台口径由 ADR-0002 §4 收紧：**唯一支持 `win32-x64`**，其余组合启动即报 `unsupported-platform`。
 
-- [x] `app/` + `data/` 目录布局与启动器（ADR-0002）：`WH_HOME` 由启动器给，Windows `harness.cmd` / Linux `harness`（解软链）；布局与体积（app 257 MB / zip 90 MB / 安装器 62 MB）见 `docs/distribution.md`
-- [x] 平台能力表与不支持即报错：`run`/`resume` 断言 `executor.opencode-acp` + 本平台 `sandbox.*`，其它命令断言 `cli` + `sandbox.*`；平台不在矩阵报 `unsupported-platform`；`doctor` 不打拦截、只报告，并打印 dsh-native 在 arm64 关闭
-- [x] win-x64 NSIS 安装器；linux-x64/arm64 `tar.gz` + `harness` 启动脚本（安装器当前用户级，卸载默认保留 `data/`）
-- [x] CI 三平台出件矩阵 + SHA256SUMS（tag `v*` 才发版，并校验 tag 与版本一致）
-- **验收**：三平台各装一次能跑参考图；arm64 上 `dsh-native` 关闭且给出明确提示；升级后 `data/` 完好。<br>已走通：Windows 本机装/卸（PATH 增删、开始菜单、`data/` 保留）、zip 解包直跑；linux-x64 在 WSL 里装/升级/`doctor`/参考图跑通（四个节点全绿）。**未验**：arm64 只有 CI 交叉打包。linux 上撞到 `session/set_mode` 偶发 `mode not found`，已加重试兜住，见 `docs/distribution.md`。
+- [x] `app/` + `data/` 目录布局与启动器（ADR-0002）：`WH_HOME` 由启动器给，Windows `harness.cmd`；布局与体积（app 257 MB / zip 90 MB / 安装器 62 MB）见 `docs/distribution.md`
+- [x] 平台能力表与不支持即报错：`run`/`resume` 断言 `executor.opencode-acp` + `sandbox.job|acl|pwsh`，其它命令断言 `cli` + 三个 `sandbox.*`；`doctor` 不打拦截、只报告
+- [x] win-x64 NSIS 安装器 + zip（安装器当前用户级，卸载默认保留 `data/`）
+- [ ] CI 出件收成单条（`package` 只跑 `windows-latest`）+ SHA256SUMS（tag `v*` 才发版，并校验 tag 与版本一致）；`verify` 保留双平台测试腿。口径已定，代码与 workflow 收窄见 `docs/build-parts.md` 第 40 件，**当前仍会打出 Linux 包**
+- **验收**：win32-x64 装一次能跑参考图；升级后 `data/` 完好；非 `win32-x64` 启动被拒且提示明确（**待第 40 件**，现在矩阵仍收 Linux 与 arm64）。<br>已走通：Windows 本机装/卸（PATH 增删、开始菜单、`data/` 保留）、zip 解包直跑、`doctor` 正常。<br>暂缓（不再当本期验收项）：linux-x64 / linux-arm64 / win32-arm64，恢复条件见 ADR-0002 §6。linux-x64 曾在 WSL 里跑通过，但没有 ACL、且撞到 `session/set_mode` 偶发 `mode not found`（已重试兜住），见 `docs/distribution.md` §9。
 
 ## M2 可升级性（本项目的灵魂）
 
@@ -82,7 +82,7 @@
 - [x] 持久队列：去重、并发上限、退避重试、死信、`queue retry`
 - [x] 预算强制 kill；泄漏检测（孤儿 staging / 进程）
 - [x] 通知出口（先桌面 + 一个 IM webhook）
-- **验收**（轻量，2026-12-11 与使用者确认）：机器常开、不验断电；加速浸泡 ≥2 小时（cron 每分钟）+ 手工 `kill -9` 重启接管，`running` 全落 `interrupted`、`pending` 跑完、无孤儿进程与 staging；同幂等键连发只建一个 run；错签名与超窗签名各拒一次；10 秒预算图被掐且不重试。2026-12-13 本机（Windows）实测：7200 秒、cron 每分钟，`kill -9` 两次（第 3607 秒按计划一次，503 卡死时再一次）都接管为 `interrupted`、按 5 秒退避重投、重投后跑完；错签名 401、超窗签名 401、同键连发 5 次只建一个 run；10 秒预算图到墙钟记 `budget-exceeded` 且不重试。收尾 done=127、dead=2（另一条是故意的连接名不存在）、`tmp` 空、无孤儿进程；通知 131 条，正好等于 127 + 2 + 2 个真终态，重投期间静默。<br>**未验**：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知。**已知洞**：去重只在 TTL 内收敛，崩溃边界可能重复投递；`watch` 是轮询，大目录有固定成本；队列没有自动压缩；墙钟掐不卡死的 provider 调用（`session/cancel` 可能被忽略，出口是重启接管）。
+- **验收**（轻量，2026-12-11 与使用者确认）：机器常开、不验断电；加速浸泡 ≥2 小时（cron 每分钟）+ 手工 `kill -9` 重启接管，`running` 全落 `interrupted`、`pending` 跑完、无孤儿进程与 staging；同幂等键连发只建一个 run；错签名与超窗签名各拒一次；10 秒预算图被掐且不重试。2026-12-13 本机（Windows）实测：7200 秒、cron 每分钟，`kill -9` 两次（第 3607 秒按计划一次，503 卡死时再一次）都接管为 `interrupted`、按 5 秒退避重投、重投后跑完；错签名 401、超窗签名 401、同键连发 5 次只建一个 run；10 秒预算图到墙钟记 `budget-exceeded` 且不重试。收尾 done=127、dead=2（另一条是故意的连接名不存在）、`tmp` 空、无孤儿进程；通知 131 条，正好等于 127 + 2 + 2 个真终态，重投期间静默。<br>**未验**：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知（平台已暂缓）。**已知洞**：去重只在 TTL 内收敛，崩溃边界可能重复投递；`watch` 是轮询，大目录有固定成本；队列没有自动压缩；墙钟掐不卡死的 provider 调用（`session/cancel` 可能被忽略，出口是重启接管）。
 
 ## M4 插件与 skill
 
@@ -120,9 +120,9 @@
 | 自研状态机失控                  | 中   | 高   | 契约先行、单测覆盖状态转移、>3k 行触发复核                              |
 | 节点爆炸导致 token 成本失控     | 高   | 中   | 节点级预算硬顶 + 全局日预算 + 成本报表                                  |
 | 插件供应链投毒                  | 中   | 高   | 目录哈希 + lock、npm integrity、禁 `latest`、故障熔断；不做签名         |
-| arm64 原生件缺预编译            | 中   | 低   | arm64 默认只跑 opencode 执行器；`dsh-native` 在该平台关                 |
+| arm64 原生件缺预编译            | 中   | 低   | 平台已整体暂缓；恢复时只开 opencode 执行器                              |
 | 图蔓延（一任务一图）            | 高   | 中   | 先复用后新建；`extends` 优先；每季度裁剪                                |
-| Windows 沙箱弱                  | 确定 | 中   | 先围栏 + staging；M3 前评估 WSL2                                        |
+| Windows 沙箱弱                  | 确定 | 中   | 先围栏 + staging；只在 Windows 上迭代，WSL2 评估后置                    |
 
 ## 待定
 

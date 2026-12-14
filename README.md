@@ -11,7 +11,7 @@
 | 文档                                                                                     | 作用                                                                 |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | [docs/adr/0001-kernel-choice.md](docs/adr/0001-kernel-choice.md)                         | 内核选型：为什么用 Cordis 内核 + opencode 执行器，而不是 fork 任一方 |
-| [docs/adr/0002-distribution-and-platform.md](docs/adr/0002-distribution-and-platform.md) | 分发形态（目录式应用 + 平台安装器）与平台能力矩阵                    |
+| [docs/adr/0002-distribution-and-platform.md](docs/adr/0002-distribution-and-platform.md) | 分发形态（目录式应用 + Windows 安装器）、平台只做 `win32-x64`        |
 | [docs/adr/0003-scope-graph.md](docs/adr/0003-scope-graph.md)                             | 执行模型前身：作用域图（被 0004 部分取代）                           |
 | [docs/adr/0004-context-packet.md](docs/adr/0004-context-packet.md)                       | 上下文模型：节点即纯函数，父节点递上下文包                           |
 | [docs/adr/0005-executor-contract.md](docs/adr/0005-executor-contract.md)                 | 执行器能力契约、配置注入与按深度的权限档                             |
@@ -50,6 +50,7 @@ packages/runs*        # board、pack 物化/冻结、CAS、摘要校验、spawn 
 packages/sandbox*     # job object 围栏、NTFS 写保护 ACL、降级 taskkill/进程组
 packages/platform*    # 平台能力矩阵与探测
 packages/queue*       # 持久队列：条目即目录、去重索引、状态机
+packages/extensions*  # 插件/skill 宿主、工具注册表、目录哈希与 lock（ADR-0011）
 packages/executors/
   opencode-acp*       # 主执行器：每节点一个 ACP 会话
 graphs/               # 图定义（仅追加，带版本）
@@ -58,9 +59,9 @@ graphs/               # 图定义（仅追加，带版本）
 计划中（尚无目录）：
 
 ```
-packages/extensions   # 插件宿主与工具注册表、skill 注册表、lock 与目录哈希（ADR-0011）
 packages/executors/opencode-cli、dsh-native
 packages/board        # 图与状态视图
+plugins/  skills/     # 仓库内样例扩展（ADR-0011）
 ```
 
 ## 跑起来
@@ -158,7 +159,7 @@ pnpm harness skill remove <name>
 
 ## 状态
 
-M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M4（插件与 skill）在做：设计见 [ADR-0011](docs/adr/0011-plugins-and-skills.md)；安装、列表、卸载、目录哈希与 lock 已落 `packages/extensions`，宿主装载与工具面还没接。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知、arm64 真机；其余已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、代码签名与自动更新通道、安装包。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
+M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M4（插件与 skill）在做：设计见 [ADR-0011](docs/adr/0011-plugins-and-skills.md)；安装、列表、卸载、目录哈希与 lock 已落 `packages/extensions`，宿主装载与工具面已接，真 dsh 包与真模型验收未签。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡。已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、运行期 `diskBytes` 计量、代码签名与自动更新通道。**平台口径：只做 Windows `win32-x64`**，其余平台暂缓、启动即报错（代码收窄见 `docs/build-parts.md` 第 40 件），见 ADR-0002 §4/§6。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

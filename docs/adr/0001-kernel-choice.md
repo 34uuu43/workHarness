@@ -68,13 +68,13 @@
 - 负面 / 需接受：
   - dsh 处于 rc，**每周都要盯**；`dsh-schedule` 等包版本线各异（0.0.1-rc.x / 0.1.x-alpha），必须固定。
   - 自研状态机与沙箱有真实工作量，M1 前无法"开箱即用"。
-  - Windows 上沙箱弱于 Linux：只有 job object 围栏 + ACL 写保护，读隔离与关网都不完整（ADR-0007 §6/§7）；生产自动化建议 WSL2/容器。
+  - Windows 上沙箱弱于 Linux：只有 job object 围栏 + ACL 写保护，读隔离与关网都不完整（ADR-0007 §6/§7）；生产自动化建议 WSL2/容器。本期唯一交付平台就是 Windows，这条按已知洞接受（ADR-0002 §4）。
 - 退出策略：若 Cordis 走死，`packages/kernel` 是唯一重写点（约 1 个包的体积），contracts 与全部流程不受影响。
 
 ## 6. 补充事实（批准时核实，加固本决策）
 
-- `opencode-ai@1.19.6` 随包分发 **win32-x64 / linux-x64 / linux-arm64**（含 musl、baseline）预编译二进制 —— 执行器在三种目标平台都成立，无需从源码构建。
-- `node-addon-require-builtin` 有 win32-x64/arm64 与 linux-x64/arm64 的 NAPI 预编译件 —— `dsh-native` 在 arm64 可行，但它是原生件，**arm64 默认关闭，仅 opencode 执行器**。
+- `opencode-ai@1.19.6` 随包分发 **win32-x64 / linux-x64 / linux-arm64**（含 musl、baseline）预编译二进制 —— 执行器在三种目标平台都成立，无需从源码构建。**本期只用 win32-x64**（ADR-0002 2026-12-14）。
+- `node-addon-require-builtin` 有 win32-x64/arm64 与 linux-x64/arm64 的 NAPI 预编译件 —— `dsh-native` 在 arm64 可行，但它是原生件；本期不涉及。`dsh-native` 本身排在 M5。
 - `@deepseek-ai/dsh-base` 传递依赖 79 个 —— 整体采纳的维护成本进一步坐实，只取白名单包。
 
 ## 7. 复核触发条件
@@ -89,3 +89,4 @@
 | 2026-12-09 | M1 不绑定具体业务，先做**通用**竖切 + 参考流程；业务流程后置。                                                         |
 | 2026-12-09 | 目标平台：Windows 为主要部署面（含安装包）；linux-x64 / linux-arm64 仅 CLI（codex 形态）。arm64 只要 opencode 执行器。 |
 | 2026-12-09 | 仓库：个人私有仓库。                                                                                                   |
+| 2026-12-14 | 进一步收紧：只做 `win32-x64`，其余平台暂缓并启动即报错（ADR-0002 §4/§6）。                                             |

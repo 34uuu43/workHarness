@@ -116,7 +116,7 @@ changes:
 
 真模型回归**进 CI 拦合入**，但按改动面收敛：
 
-- 放在 `verify` 里（`verify (ubuntu-latest)` 是既有 required check，不加规则集也能拦住），只在 ubuntu 腿跑。
+- 放在 `verify` 里（`verify (ubuntu-latest)` 是既有 required check，不加规则集也能拦住），只在 ubuntu 测试腿跑（它不是产物平台，见 ADR-0002）。
 - `scripts/graph-regression.mjs` 先算 `BASE_SHA...HEAD` 改到的图，逐张跑 `fixtures check` + `regression --require-all`；没改图就跳过。checkout 用 `fetch-depth: 0`，否则 diff 不出历史。
 - 确定性部分（lint、diff、迁移对账、fixture 哈希）永远跑，不依赖 secret。
 - `scripts/graph-gate-check.mjs` 把 `graphs/` 复制到临时目录，塞一个未知字段、再删一条迁移条目，断言 lint 非零退出 —— 让"CI 拦得住"是被证明的，不是承诺。
