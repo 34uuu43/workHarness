@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   BaseExecutor,
+  HOST_TOOLS,
   type Capability,
   type ExecHandle,
   type ProviderTable,
@@ -121,7 +122,7 @@ export class AcpExecutor extends BaseExecutor {
     )
 
     let bridge: Bridge | null = null
-    const snapshot = snapshotTools(req.contract.tools ?? [], ctx.tools?.list() ?? [])
+    const snapshot = snapshotTools(req.contract.tools ?? [], ctx.tools?.list() ?? [], HOST_TOOLS)
     for (const name of snapshot.missing) ctx.log(`[tools] 契约里的工具没装机：${name}`)
     const tools = ctx.tools
     let fence: Fence | null = null

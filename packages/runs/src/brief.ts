@@ -1,5 +1,5 @@
 import type { Budget, ContextPack, Node, ToolDescriptor } from '@wh/contracts'
-import { SUMMARY_MAX_BYTES } from '@wh/contracts'
+import { HOST_TOOL_TEXT, HOST_TOOLS, SUMMARY_MAX_BYTES } from '@wh/contracts'
 
 const originText = (origin: ContextPack['entries'][number]['origin']): string =>
   origin.kind === 'graph' ? `图入参 ${origin.name}` : `节点 ${origin.node} 的 ${origin.path}`
@@ -29,9 +29,22 @@ export function briefOf(
   for (const boundary of node.contract.boundaries) lines.push(`- ${boundary}`)
   lines.push('')
   lines.push('## 工具', '')
-  const tools = node.contract.tools ?? []
+  // 自装工具在 agent 上常开，白名单里再写一遍只算重复，这里滤掉。
+  const tools = (node.contract.tools ?? []).filter(
+    (name) => node.kind !== 'agent' || HOST_TOOL_TEXT[name] === undefined,
+  )
+  if (node.kind === 'agent') {
+    for (const name of HOST_TOOLS) {
+      lines.push(`- \`${name}\` — ${HOST_TOOL_TEXT[name]}（白名单之外常开）`)
+    }
+  }
   if (tools.length === 0) {
-    lines.push('无（只能用 shell 与本目录）', '')
+    lines.push(
+      node.kind === 'agent'
+        ? '没有其它插件工具；缺什么可以自己装，或让父节点递进来。'
+        : '无（只能用 shell 与本目录）',
+      '',
+    )
   } else {
     // 只展开名字不够用：模型得知道每个工具干什么。没装上的如实标出来。
     const known = new Map(available.map((tool) => [tool.name, tool.description]))

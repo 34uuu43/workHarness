@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RunId } from '@wh/contracts'
-import { skillSetSha } from '@wh/contracts'
+import { pluginSetSha, skillSetSha } from '@wh/contracts'
 import { compileFile, graphPath } from '@wh/graph'
 import { Cas, appendBoard, casRoot, nodeDir, outDir, planPack, writePack } from '@wh/runs'
 
@@ -78,6 +78,7 @@ export async function fakeRun(
     kind: 'run-start',
     graph: { id: id as never, version: 1 },
     title: '演示',
+    pluginSetSha: pluginSetSha([]),
     skillSetSha: skillSetSha([]),
   })
   await appendBoard(data, runId, {

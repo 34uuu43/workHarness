@@ -147,18 +147,18 @@ interface ToolHost {
 
 `ToolCtx.paths` 由调用点给：`tool` 节点给自己的三个目录，agent 节点给执行器同一份 `req.paths`。**工具只在这三个目录里读写**（是约定，不是围栏）；`args` 必须是对象，返回值是文本，≤ 64 KB（超了截断并注明）。
 
-执行器只拿 `ToolHost`（`RunCtx.tools`，可选），拿不到 `run`。面由宿主的 `toolHostFor(registry)` 装配并已收窄：`tool` 节点给整张面（它按名字精确挑一个），agent 节点只给 `contract.tools` 点名的，没写就是没有面。一个插件都没装时整张面是 `undefined`，执行器于是只挂自己的 `wh_spawn`。调度器在 `node-running` 之前取面，同一个节点整跑沿用这一份。
+执行器只拿 `ToolHost`（`RunCtx.tools`，可选），拿不到 `run`。面由宿主的 `toolHostFor(registry, always)` 装配并已收窄：`tool` 节点给整张面（它按名字精确挑一个），agent 节点给 `always`（内核传 `HOST_TOOLS`，即 `wh_plugin` / `wh_skill`，白名单之外常开）加上 `contract.tools` 点名的。没写 `contract.tools` 的 agent 面就只剩那两个。一个插件都没装时整张面是 `undefined`，执行器于是只挂自己的 `wh_spawn`；调度器没接 `tools` 回调（回归、单测）时同理。调度器在 `node-running` 之前取面，同一个节点整跑沿用这一份。
 
 注册表从哪来：`run` / `resume` / `regression` 先 `boot()` 内核，把 `kernel.ctx.tools` 交给 `runGraph`，收尾 `dispose()`；`daemon` 开机时建一次，退出时 dispose。
 
 出口两个：
 
-- **MCP**：`tools/list` = `wh_spawn` + 按本节点 `contract.tools` 过滤后的插件工具。桥（`packages/executors/opencode-acp/src/bridge.ts`）从只服务 `/spawn/<token>` 扩成 `/spawn/<token>`、`GET|POST /tools/<token>`：`tools/list` 在子进程里向桥要目录，`tools/call` 把 `{ name, args }` POST 回去；目录项同时带注册表全名，子进程调用前先按拍平名换回全名。token 一次一节点，子进程 env 从 `WH_SPAWN_URL` 换成 `WH_BRIDGE_URL`（带 token 的基址，自己拼 `/spawn`、`/tools`）；目录在会话建立时按 `contract.tools` 快照，之后注册表变了也不改本次列表，抢不到快照时也只打一次父进程。
-- **`tool` 节点**：`tool:` 必须按 `<plugin>.<tool>` 精确匹配并调用，`args` 取节点 `inputs` 的已物化路径拼成 `{ inputs: [...] }`；结果写 `out/summary.md`。找不到工具 → `tool-not-found`（不可重试）；名字里没有 `.` 且注册表为空时仍走旧的"拼 inbox 写 summary"兜底，并在日志说明。
+- **MCP**：`tools/list` = `wh_spawn` + 常开的 `wh_plugin` / `wh_skill` + 按本节点 `contract.tools` 过滤后的插件工具。桥（`packages/executors/opencode-acp/src/bridge.ts`）从只服务 `/spawn/<token>` 扩成 `/spawn/<token>`、`GET|POST /tools/<token>`：`tools/list` 在子进程里向桥要目录，`tools/call` 把 `{ name, args }` POST 回去；目录项同时带注册表全名，子进程调用前先按拍平名换回全名。token 一次一节点，子进程 env 从 `WH_SPAWN_URL` 换成 `WH_BRIDGE_URL`（带 token 的基址，自己拼 `/spawn`、`/tools`）；目录在会话建立时按 `contract.tools` 加常开名快照，之后注册表变了也不改本次列表，抢不到快照时也只打一次父进程。
+- **`tool` 节点**：`tool:` 按全名精确匹配并调用（插件工具是 `<plugin>.<tool>`，宿主工具是 `wh_plugin` / `wh_skill`），`args` 取节点 `inputs` 的已物化路径拼成 `{ inputs: [...] }`；结果写 `out/summary.md`。带 `.` 又找不到 → `tool-not-found`（不可重试）；名字里没有 `.` 又不是注册表里的全名，仍走旧的"拼 inbox 写 summary"兜底，并在日志说明。旧图里 `tool: echo` 这种不回归。`wh_plugin` / `wh_skill` 只能收到 `{ inputs }`，要带 `action` 还是得让 agent 节点调。
 
 工具调用超时取 manifest `timeoutMs`，到点 abort 并按 `plugin-timeout` 记失败（可重试一次由调度器的普通重试负责）；跑被外部取消（墙钟/停机）只抛错、不算故障。
 
-没写 `contract.tools` 的 agent 节点只挂执行器自己的入口（目前是 `wh_spawn`；`wh_plugin` / `wh_skill` 随 39 补上）；写了才多出被点名的插件工具。
+没写 `contract.tools` 的 agent 节点仍挂着 `wh_spawn` 与常开的 `wh_plugin` / `wh_skill`；写了才多出被点名的插件工具。常开名不受白名单收窄，`tools/list` 与 brief 都把它们单列一段（`- 名字 — 说明（白名单之外常开）`）。
 
 ### 3.5 熔断
 
@@ -181,7 +181,7 @@ daemon 常驻时热加载立即生效；`harness run` 只在启动时扫一遍�
 
 ### 3.7 卸载与残留
 
-`plugin remove <name>`：先 `fiber.dispose()`，再删目录与 lock 条目，然后断言——`fiber.state` 是 `DISPOSED`、`fiber.getEffects()` 为空、注册表里没有它的工具、`internal/plugin` 之外没有以它名字挂的监听。任一条不空就报 `residue`，lock 条目改标 `residue` 而不是删掉（目录已删，状态还在），让人看见。
+`plugin remove <name>`（以及 `wh_plugin remove`）：先 `fiber.dispose()` 并当场断言——`fiber.state` 是 `DISPOSED`、`fiber.uid` 已释放、`fiber.getEffects()` 为空、注册表里没有它的工具、`internal/plugin` 之外没有挂在它 fiber 上的监听；再删目录。任一条不空就报 `residue`，lock 条目改标 `residue` 而不是删掉（目录已删，状态还在），让人看见。断言得在进程内做：CLI 的 `plugin remove` 为此起一次内核，daemon 里则用现成的宿主。
 
 在途工具调用不等：调用拿的是自己的 `ToolCtx`，返回结果照样写；目录删了只影响下一次调用。这条写进 `plugin remove` 的输出。
 
@@ -212,11 +212,15 @@ MCP 面另给两个工具，白名单之外常开：
 - `wh_plugin`：`install` / `remove` / `list`，参数 `{ action, name?, path?, spec?, allowDrift? }`
 - `wh_skill`：`install` / `remove` / `list`，参数同形
 
-节点直接调，不用 `harness` 在 PATH 上。装完写 lock，宿主热加载，**下一个节点的 `tools/list` 就能看到**。当前会话的工具面不会中途变（快照），要在同一节点里用新工具必须自己再开子节点。返回文本与其它工具同限 64 KB。
+节点直接调，不用 `harness` 在 PATH 上。装完写 lock，宿主热加载，**下一个节点的 `tools/list` 就能看到**。当前会话的工具面不会中途变（快照），要在同一节点里用新工具必须自己再开子节点。返回文本与其它工具同限 64 KB；单次上限 300 秒（安装要拷贝加激活）。
+
+两个工具由 `boot()` 注册一次（`packages/extensions/src/manage.ts`），跟 `harness` 进程同寿；参数缺项、`path` 与 `spec` 同时给、名字不合法都按 `manage-args` 当场拒。有宿主时 `install` 装完就地激活，`remove` 先摘活体再删；没有宿主（单跑 CLI 子命令）只如实说"下次起会话生效"。
+
+`plugin remove` 的断言要在进程内才做得了：CLI 的 `plugin remove` 为插件起一次内核，`wh_plugin remove` 用 daemon 自己的宿主；两者都会把残留写回 lock。skill 没有代码与 fiber，走同一条路的文件层部分。
 
 ### 3.10 审计
 
-`plugin list` / `skill list` 打名字、版本、来源、`treeSha` 前 12 位、状态（`active` / `pending` / `disabled` / `quarantined` / `drift` / `residue`）。board 的 `run-start` 记 `pluginSetSha` 与 `skillSetSha`；`node-running` 的 `executor` 之外再加 `tools:`（本节点可用工具名，排序），这样回放能看出当时手上有什么。brief 的"工具"一行按 `contract.tools` 展开成 `<name> — <description>`，不再只有名字。
+`plugin list` / `skill list` 打名字、版本、来源、`treeSha` 前 12 位、状态（`active` / `pending` / `disabled` / `quarantined` / `drift` / `residue`）。board 的 `run-start` 记 `pluginSetSha` 与 `skillSetSha`；`node-running` 的 `executor` 之外再加 `tools:`（本节点可用工具名，排序），这样回放能看出当时手上有什么。brief 的"工具"先单列两个常开工具，再把 `contract.tools` 展开成 `<name> — <description>`，不再只有名字。
 
 ## 4. 不承诺 / 已知洞
 
@@ -262,11 +266,12 @@ data/
 
 ## 8. 决策记录
 
-| 日期       | 决策                                                                       |
-| ---------- | -------------------------------------------------------------------------- |
-| 2026-12-14 | 采纳 C：自建薄插件宿主；dsh 插件只承诺装载与状态诚实，不承诺功能           |
-| 2026-12-14 | 工具名 `<plugin>.<tool>`，MCP 面 `wh_<plugin>_<tool>`；`wh` 前缀保留给宿主 |
-| 2026-12-14 | 熔断 10 分钟 3 次；激活 5 秒超时；单次工具调用 60 秒、硬顶 300 秒          |
-| 2026-12-14 | 卸载后残留即报 `residue`，不静默通过                                       |
-| 2026-12-14 | 工具面按会话快照；`skills` 用 opencode 数组形式 `skills: ["<abs>"]`        |
-| 2026-12-14 | 插件入口拿白名单代理 ctx；`wh.*` 按 manifest `permissions` 放行            |
+| 日期       | 决策                                                                                |
+| ---------- | ----------------------------------------------------------------------------------- |
+| 2026-12-14 | 采纳 C：自建薄插件宿主；dsh 插件只承诺装载与状态诚实，不承诺功能                    |
+| 2026-12-14 | 工具名 `<plugin>.<tool>`，MCP 面 `wh_<plugin>_<tool>`；`wh` 前缀保留给宿主          |
+| 2026-12-14 | 熔断 10 分钟 3 次；激活 5 秒超时；单次工具调用 60 秒、硬顶 300 秒                   |
+| 2026-12-14 | 卸载后残留即报 `residue`，不静默通过                                                |
+| 2026-12-14 | 工具面按会话快照；`skills` 用 opencode 数组形式 `skills: ["<abs>"]`                 |
+| 2026-12-14 | 插件入口拿白名单代理 ctx；`wh.*` 按 manifest `permissions` 放行                     |
+| 2026-12-14 | `wh_plugin` / `wh_skill` 常开、不占 `contract.tools`；`pluginSetSha` 进 `run-start` |

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
-import { newRunId, type RunId } from '@wh/contracts'
+import { newRunId, pluginSetSha, type RunId } from '@wh/contracts'
 import { graphPath } from '@wh/graph'
 import { resolveHome } from '@wh/platform'
 import { daemonLock, Queue, tmpRoot, type QueueEntry } from '@wh/queue'
@@ -187,7 +187,8 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
   let kernel: KernelHandle | null = null
   try {
     // 插件进程与 daemon 同寿：装一次，之后每条 run 都拿到同一张工具面。
-    kernel = await boot({ dataRoot })
+    kernel = await boot({ dataRoot, watch: true })
+    const host = kernel.host
     const tools = kernel.ctx.tools
     const pass = {
       data: dataRoot,
@@ -343,6 +344,7 @@ export async function daemon(opts: DaemonOptions): Promise<void> {
           input: inputs,
           yes: true,
           signal: abort.signal,
+          pluginSetSha: pluginSetSha(host.pins()),
         })
 
         let result: 'done' | 'retry' | 'dead'

@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  HOST_TOOLS,
   newRunId,
   type ContextPack,
   type Executor,
@@ -64,6 +65,8 @@ export interface RegressionOptions {
   readonly requireAll?: boolean
   /** 插件工具注册表；缺省就没有插件工具面。 */
   readonly tools?: ToolRegistry
+  /** 本 run 装载插件的集合哈希；kernel 从宿主取。 */
+  readonly pluginSetSha?: string
 }
 
 interface LoadedFixture {
@@ -205,7 +208,8 @@ export async function regression(options: RegressionOptions): Promise<Regression
     frozen: (id) => packs.get(id),
     models,
     skills: (node) => resolveSkills(dataRoot, node.skills ?? []),
-    ...(options.tools === undefined ? {} : { tools: toolHostFor(options.tools) }),
+    ...(options.tools === undefined ? {} : { tools: toolHostFor(options.tools, HOST_TOOLS) }),
+    ...(options.pluginSetSha === undefined ? {} : { pluginSetSha: options.pluginSetSha }),
   })
 
   const gate = setInterval(() => {

@@ -61,7 +61,7 @@ export interface NodeContract {
   readonly format: string
   /** 边界：不许做什么。 */
   readonly boundaries: readonly string[]
-  /** 工具白名单；空数组 = 无工具。 */
+  /** 工具白名单；空数组 = 没有插件工具（自装工具常开）。 */
   readonly tools?: readonly string[]
 }
 

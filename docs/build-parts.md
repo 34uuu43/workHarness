@@ -93,7 +93,7 @@ M4 插件与 skill（ADR-0011）。先有清单与校验，才有东西可装；
 36. ~~插件宿主：独立子 ctx、`ctx.tools` 注册表、激活 5 秒超时、故障计数与 `10 分钟 3 次` 熔断、`plugin list` 诚实状态~~（已完成；工具面必须与清单完全一致，外部取消不算故障，卸载等 2 s 就放手；热加载留 39）
 37. ~~工具面：MCP `tools/list` / `tools/call` 按 `contract.tools` 白名单、`tool` 节点按 `<plugin>.<tool>` 派发、工具调用 60 秒超时~~（已完成；60 秒是 manifest `timeoutMs` 的缺省值，可配到 300 s）
 38. ~~skill 注入与 lint：`skills` 节点字段、`SKILL.md` frontmatter 校验、执行器 `skills.paths`、`skillSetSha` 进 `run-start`、四条 lint 规则~~（已完成；`skills` 数组形式，`SkillRef` 直接带绝对目录，解析全在起会话前，`pending → failed` 留给这类前置失败）
-39. 热加载、卸载残留断言、`wh_plugin`/`wh_skill` 自装、验收（含 dsh 包状态口径与残留为空）
+39. ~~热加载、卸载残留断言、`wh_plugin`/`wh_skill` 自装、验收（含 dsh 包状态口径与残留为空）~~（已完成；`wh_*` 常开且不占 `contract.tools`，有宿主才就地装/卸，CLI 没有宿主只报文件层，`pluginSetSha` 进 `run-start`；真 dsh 包与真模型仍待验收）
 
 M4 约束：
 

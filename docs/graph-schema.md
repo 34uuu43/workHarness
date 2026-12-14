@@ -43,7 +43,7 @@
 | `nodes[].contract.format` | text | 是 |  | contract/required | 产出格式要求 |
 | `nodes[].contract.boundaries` | array | 是 |  | contract/required | 边界，至少一条 |
 | `nodes[].contract.boundaries[]` | text | 否 |  | contract/required | 一条边界 |
-| `nodes[].contract.tools` | array | 否 |  | contract/required | 工具白名单，空数组 = 无工具 |
+| `nodes[].contract.tools` | array | 否 |  | contract/required | 工具白名单；空数组 = 没有插件工具（自装工具常开） |
 | `nodes[].contract.tools[]` | slug | 否 |  | contract/required | 工具名 |
 | `nodes[].inputs` | array | 否 |  | edge/input | 静态输入边：父节点递什么 |
 | `nodes[].inputs[]` | object | 否 |  | edge/input | 一条输入边 |

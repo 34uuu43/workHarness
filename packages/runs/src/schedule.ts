@@ -6,6 +6,7 @@ import {
   assertSummary,
   canTransitionNode,
   MAX_CONCURRENT_SESSIONS,
+  pluginSetSha,
   skillSetSha,
   SUMMARY_MAX_BYTES,
   type ContextPack,
@@ -80,6 +81,8 @@ export interface SchedulerOptions {
   readonly graph: GraphDef
   /** 编译后图的内容哈希，写进 `run-start` 供复现定位。 */
   readonly graphSha?: string
+  /** 本 run 装载的插件集合哈希；不接就是空集（没有插件）。 */
+  readonly pluginSetSha?: string
   readonly runtime: SpawnRuntime
   readonly executor: Executor
   /** 回归重放：给节点就用这份冻结包，不再解析输入。 */
@@ -234,6 +237,7 @@ export class Scheduler {
       graph: { id: graph.id, version: graph.version },
       title: graph.title,
       ...(this.options.graphSha === undefined ? {} : { graphSha: this.options.graphSha }),
+      pluginSetSha: this.options.pluginSetSha ?? pluginSetSha([]),
       skillSetSha: skillSha,
     })
     // 节点还停在 `pending`：skill 解析失败是起会话之前的事，直落 `failed`
@@ -580,10 +584,11 @@ export class Scheduler {
    *
    * `join` 把 inbox 里的输入按文件名顺序拼成 `out/summary.md`。
    *
-   * `tool` 先按 `<plugin>.<tool>` 精确找注册表：找到就调，`args` 是
+   * `tool` 先按全名精确找注册表（插件工具是 `<plugin>.<tool>`，宿主工具是
+   * `wh_plugin`/`wh_skill`）：找到就调，`args` 是
    * `{ inputs: [<inbox 里已物化的绝对路径>…] }`，返回文本写成 summary。
-   * 找不到 → `tool-not-found`，不重试。只有"名字里没有 `.` 且一个插件都没装"才
-   * 退回旧的拼接，并在 acp.log 里说明一句。
+   * 带 `.` 又找不到 → `tool-not-found`，不重试。名字里没有 `.` 又不是注册表里的
+   * 全名，就退回旧的"拼 inbox 写 summary"，并在 acp.log 里说明一句。
    */
   async #hostRun(
     node: Node,
@@ -601,7 +606,9 @@ export class Scheduler {
       node.outputs.find((output) => output.path === 'summary.md')?.maxBytes ?? SUMMARY_MAX_BYTES
 
     const tool = node.tool ?? ''
-    if (node.kind === 'tool' && tools !== undefined && tools.list().some((d) => d.name === tool)) {
+    const dispatch =
+      node.kind === 'tool' && tools !== undefined && tools.list().some((d) => d.name === tool)
+    if (dispatch && tools !== undefined) {
       let text: string
       try {
         text = await tools.call(tool, { inputs: files.map((file) => join(inbox, file)) }, signal)
@@ -611,13 +618,11 @@ export class Scheduler {
       await writeFile(join(out, 'summary.md'), clampSummary(text, limit), 'utf8')
     } else {
       if (node.kind === 'tool') {
-        const legacy = tools === undefined && !tool.includes('.')
-        if (legacy) {
-          await this.#appendLog(id, `! 一个插件都没装，\`${tool}\` 走拼 inbox 的旧兜底`)
-        } else {
+        if (tool.includes('.')) {
           const suffix = tools === undefined ? '（一个插件都没装）' : ''
           return this.#fail(id, 'tool-not-found', `没有工具：${tool}${suffix}`)
         }
+        await this.#appendLog(id, `! \`${tool}\` 不是注册表里的全名，走拼 inbox 的旧兜底`)
       }
       const sections: string[] = []
       for (const file of files) {

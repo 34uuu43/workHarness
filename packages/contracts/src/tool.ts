@@ -49,11 +49,33 @@ export const MAX_TOOL_TEXT = 64 * 1024
 /** 工具名全形：`<plugin>.<tool>`。 */
 export const TOOL_NAME = /^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9_-]*$/
 
-export function isToolName(raw: unknown): raw is string {
-  return typeof raw === 'string' && TOOL_NAME.test(raw) && raw.length <= 48
+/**
+ * 宿主自装工具：不走 `<plugin>.<tool>`，也不受 `contract.tools` 白名单收窄。
+ * 装了插件才能用的工具不得占用 `wh_` 前缀。
+ */
+export const HOST_PLUGIN_TOOL = 'wh_plugin'
+export const HOST_SKILL_TOOL = 'wh_skill'
+export const HOST_TOOLS: readonly string[] = [HOST_PLUGIN_TOOL, HOST_SKILL_TOOL]
+
+/** 简报里对这两个工具的说明；装/卸/列，节点自己就能改本机扩展。 */
+export const HOST_TOOL_TEXT: Readonly<Record<string, string>> = {
+  [HOST_PLUGIN_TOOL]: '自己装、列、卸插件（action=install|list|remove）',
+  [HOST_SKILL_TOOL]: '自己装、列、卸 skill（action=install|list|remove）',
 }
 
-/** MCP 面对外的名字：`.` 换 `_`，前面加 `wh_`。 */
+const HOST_TOOL_NAME = /^wh_[a-z0-9][a-z0-9_]*$/
+
+export function isHostToolName(raw: unknown): raw is string {
+  return typeof raw === 'string' && HOST_TOOL_NAME.test(raw) && raw.length <= 48
+}
+
+export function isToolName(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length > 48) return false
+  return TOOL_NAME.test(raw) || isHostToolName(raw)
+}
+
+/** MCP 面对外的名字：`.` 换 `_`，前面加 `wh_`；宿主自装工具已经是 `wh_` 开头，原样用。 */
 export function mcpToolName(fullName: string): string {
+  if (fullName.startsWith('wh_')) return fullName
   return `wh_${fullName.replace('.', '_')}`
 }
