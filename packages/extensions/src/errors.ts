@@ -10,6 +10,16 @@ export type ExtensionCode =
   | 'extension-missing'
   | 'extension-integrity'
   | 'extension-corrupt'
+  | 'permission-denied'
+  | 'undeclared-tool'
+  | 'bad-tool-name'
+  | 'tool-conflict'
+  | 'tool-not-found'
+  | 'plugin-disabled'
+  | 'plugin-quarantined'
+  | 'plugin-module'
+  | 'plugin-load'
+  | 'plugin-timeout'
 
 export class ExtensionError extends Error {
   constructor(

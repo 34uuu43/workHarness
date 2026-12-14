@@ -11,6 +11,7 @@ import {
   type ExtensionKind,
 } from './layout.ts'
 import { mutateLock, readLock, writeLock } from './lock.ts'
+import { clearFaults, forgetFaults, quarantinedAt, readState } from './state.ts'
 import { treeHash, type TreeHash } from './hash.ts'
 import { readManifest } from './manifest.ts'
 import { parseNpmSpec, packageVersion, resolveSource } from './source.ts'
@@ -168,6 +169,7 @@ export async function install(options: InstallOptions): Promise<InstallResult> {
  */
 export async function list(dataRoot: string, kind: ExtensionKind): Promise<InstalledExtension[]> {
   const lock = await readLock(dataRoot, kind)
+  const state = kind === 'plugin' ? await readState(dataRoot) : {}
   const names = Object.keys(lock).sort()
   const out: InstalledExtension[] = []
   for (const name of names) {
@@ -179,11 +181,19 @@ export async function list(dataRoot: string, kind: ExtensionKind): Promise<Insta
       continue
     }
     const hash: TreeHash | undefined = await treeHash(dir).catch(() => undefined)
-    const state =
-      hash?.sha256 === entry.treeSha
-        ? (entry.state ?? (entry.enabled ? 'installed' : 'disabled'))
-        : 'drift'
-    out.push({ name, kind, entry, state })
+    if (hash?.sha256 !== entry.treeSha) {
+      out.push({ name, kind, entry, state: 'drift' })
+      continue
+    }
+    if (!entry.enabled) {
+      out.push({ name, kind, entry, state: 'disabled' })
+      continue
+    }
+    if (kind === 'plugin' && quarantinedAt(state, name) !== undefined) {
+      out.push({ name, kind, entry, state: 'quarantined' })
+      continue
+    }
+    out.push({ name, kind, entry, state: entry.state ?? 'installed' })
   }
   return out
 }
@@ -212,6 +222,47 @@ export async function remove(
     await rm(target, { recursive: true, force: true })
     delete lock[name]
     await writeLock(dataRoot, kind, lock)
+    if (kind === 'plugin') await forgetFaults(dataRoot, name)
     return { name, version: entry.version, notes }
+  })
+}
+
+export interface ToggleResult {
+  readonly name: string
+  readonly enabled: boolean
+  /** 之前是否在隔离中。 */
+  readonly wasQuarantined: boolean
+  /** 计数是否被清掉。 */
+  readonly reset: boolean
+}
+
+/**
+ * 启停。隔离中的插件要 `reset` 才放行，否则提示先清计数；
+ * 清单条目始终留着，锁定的哈希与来源不动。
+ */
+export async function setEnabled(
+  dataRoot: string,
+  kind: ExtensionKind,
+  name: string,
+  enabled: boolean,
+  options: { reset?: boolean } = {},
+): Promise<ToggleResult> {
+  return mutateLock(dataRoot, kind, async (lock) => {
+    const entry = lock[name]
+    if (entry === undefined) {
+      throw new ExtensionError('extension-missing', `没有装${describeKind(kind)} \`${name}\``)
+    }
+    const wasQuarantined =
+      kind === 'plugin' && quarantinedAt(await readState(dataRoot), name) !== undefined
+    if (wasQuarantined && options.reset !== true && enabled) {
+      throw new ExtensionError(
+        'plugin-quarantined',
+        `${describeKind(kind)} \`${name}\` 在隔离中；加 \`--reset\` 清计数`,
+      )
+    }
+    if (wasQuarantined && options.reset === true) await clearFaults(dataRoot, name)
+    lock[name] = { ...entry, enabled }
+    await writeLock(dataRoot, kind, lock)
+    return { name, enabled, wasQuarantined, reset: wasQuarantined && options.reset === true }
   })
 }
