@@ -9,8 +9,11 @@ export type RunId = Branded<string, 'RunId'>
 export type GraphId = Branded<string, 'GraphId'>
 export type NodeId = Branded<string, 'NodeId'>
 export type SkillName = Branded<string, 'SkillName'>
+export type PluginName = Branded<string, 'PluginName'>
 
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/
+/** 插件名比 skill 更窄：不带点，留出工具名的 `<plugin>.<tool>` 切分位。 */
+const PLUGIN_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** 运行期节点 id：`<spawner>/<slug>-<n>`，允许 `/` 分段，段内仍是 slug。 */
 const NODE_ID = /^[a-z0-9][a-z0-9._-]{0,63}(?:\/[a-z0-9][a-z0-9._-]{0,63})*$/
 
@@ -46,6 +49,18 @@ export const nodeId = (raw: string) => {
   return raw as Branded<string, 'NodeId'>
 }
 export const skillName = (raw: string) => brandId<'SkillName'>('SkillName', raw)
+
+/** 插件与 skill 的安装名：插件更窄（见 `PLUGIN_NAME`），skill 也按它收，保证两种目录名同形。 */
+export function isExtensionName(raw: unknown): raw is string {
+  return typeof raw === 'string' && PLUGIN_NAME.test(raw)
+}
+
+export function extensionName(kind: string, raw: string): string {
+  if (!isExtensionName(raw)) throw new InvalidIdError(kind, raw, PLUGIN_NAME)
+  return raw
+}
+
+export const pluginName = (raw: string) => extensionName('PluginName', raw) as PluginName
 
 /** 生成 runId：时间前缀保证字典序≈时间序，尾部随机避免碰撞。 */
 export function newRunId(now: number = Date.now()): RunId {

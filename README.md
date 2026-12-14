@@ -89,6 +89,14 @@ pnpm harness queue list [state]              # 看 pending/claimed/running/done/
 pnpm harness queue show <id>                 # 单条：来源、去重键、事件、重试次数与下次到点
 pnpm harness queue retry <id>                # 死信拉回 pending，并清零自动重试计数
 pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领队列并跑；闸门自动放行，单实例
+
+# 插件与 skill：只装目录，不执行代码（见 docs/adr/0011）
+pnpm harness plugin install <name> --path <绝对目录>    # 或 --npm name@1.2.3；同源同哈希不重复拷
+pnpm harness plugin list                          # 名字、版本、来源、sha 前 12 位、状态
+pnpm harness plugin remove <name>
+pnpm harness skill install <name> --path <绝对目录>
+pnpm harness skill list
+pnpm harness skill remove <name>
 ```
 
 `--data` 指定数据根（缺省 `data/`，别进 git）。节点目录结构、`board.jsonl` 与 CAS 布局见 [docs/architecture.md](docs/architecture.md) 2.3。
@@ -150,7 +158,7 @@ pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领
 
 ## 状态
 
-M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M4（插件与 skill）在做：设计见 [ADR-0011](docs/adr/0011-plugins-and-skills.md)，尚未落代码。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知、arm64 真机；其余已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、代码签名与自动更新通道、安装包。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
+M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M4（插件与 skill）在做：设计见 [ADR-0011](docs/adr/0011-plugins-and-skills.md)；安装、列表、卸载、目录哈希与 lock 已落 `packages/extensions`，宿主装载与工具面还没接。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知、arm64 真机；其余已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、代码签名与自动更新通道、安装包。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

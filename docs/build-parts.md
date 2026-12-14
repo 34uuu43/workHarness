@@ -88,7 +88,7 @@ M4 ����� skill��ADR-0011���������嵥��У��
 
 M4 插件与 skill（ADR-0011）。先有清单与校验，才有东西可装；先有工具注册表，装载才有落点。
 
-34. ADR-0011 落文档 + 本表续写 + roadmap 口径（纯文档，已批 2026-12-14）
+34. ~~ADR-0011 落文档 + 本表续写 + roadmap 口径（纯文档，已批 2026-12-14）~~（已完成）
 35. 插件与 skill 的清单/锁/目录哈希/来源校验：`plugin|skill install|list|remove`、`lock.json` 原子写、`latest` 与漂移拒装
 36. 插件宿主：独立子 ctx、`ctx.tools` 注册表、激活 5 秒超时、故障计数与 `10 分钟 3 次` 熔断、`plugin list` 诚实状态
 37. 工具面：MCP `tools/list` / `tools/call` 按 `contract.tools` 白名单、`tool` 节点按 `<plugin>.<tool>` 派发、工具调用 60 秒硬顶

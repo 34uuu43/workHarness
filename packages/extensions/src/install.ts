@@ -1,0 +1,217 @@
+import { cp, mkdir, rename, rm, stat } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+
+import { ExtensionError, describeKind, sameSource } from './errors.ts'
+import {
+  OLD_PREFIX,
+  TMP_PREFIX,
+  extensionRoot,
+  extensionsRoot,
+  type ExtensionKind,
+} from './layout.ts'
+import { mutateLock, readLock, writeLock } from './lock.ts'
+import { treeHash, type TreeHash } from './hash.ts'
+import { readManifest } from './manifest.ts'
+import { parseNpmSpec, packageVersion, resolveSource } from './source.ts'
+import type { InstalledExtension, LockEntry, PluginManifest, SkillFile } from './types.ts'
+
+export interface InstallOptions {
+  readonly dataRoot: string
+  readonly kind: ExtensionKind
+  readonly name: string
+  /** 本地目录来源（绝对路径或相对 cwd）。与 `npm` 二选一。 */
+  readonly path?: string
+  /** npm 精确来源 `name@1.2.3`。与 `path` 二选一。 */
+  readonly npm?: string
+  /** 内容或来源变了也重钉。 */
+  readonly allowDrift?: boolean
+  readonly registry?: string
+  readonly now?: number
+}
+
+export interface InstallResult {
+  readonly name: string
+  readonly version: string
+  readonly treeSha: string
+  /** 同一来源、同一哈希，没有第二份拷贝。 */
+  readonly duplicate: boolean
+  /** 重钉（内容或来源变了，且放行）。 */
+  readonly repinned: boolean
+}
+
+const exists = async (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => true,
+    () => false,
+  )
+
+async function swap(stage: string, target: string): Promise<void> {
+  const root = join(target, '..')
+  const backup = join(root, `${OLD_PREFIX}${randomUUID().slice(0, 8)}`)
+  const had = await exists(target)
+  if (had) await rename(target, backup)
+  try {
+    await rename(stage, target)
+  } catch (error) {
+    if (had) await rename(backup, target).catch(() => undefined)
+    throw error
+  }
+  if (had) await rm(backup, { recursive: true, force: true })
+}
+
+/**
+ * 安装一个插件或 skill：校验来源与清单、算目录哈希、拷进安装根、写 lock。
+ * 全程不执行插件代码。
+ *
+ * 同一来源且哈希相同算重复安装，不产生第二份；内容或来源变了默认拒，
+ * `allowDrift` 才重钉。
+ */
+export async function install(options: InstallOptions): Promise<InstallResult> {
+  const { dataRoot, kind, name } = options
+  const now = options.now ?? Date.now()
+  if (name === 'wh' || name.startsWith('wh-')) {
+    throw new ExtensionError('extension-bad-name', '`wh` 前缀保留给宿主')
+  }
+
+  const resolved = await resolveSource(
+    kind,
+    {
+      ...(options.path === undefined ? {} : { path: options.path }),
+      ...(options.npm === undefined ? {} : { npm: options.npm }),
+    },
+    options.registry,
+  )
+  try {
+    const manifest = (await readManifest(kind, resolved.dir, name)) as PluginManifest | SkillFile
+    if (resolved.source.kind === 'npm') {
+      const spec = parseNpmSpec(resolved.source.spec)
+      if (manifest.version !== spec.version) {
+        throw new ExtensionError(
+          'extension-bad-manifest',
+          `清单版本 ${manifest.version} 与 npm 版本 ${spec.version} 不一致`,
+        )
+      }
+      const packaged = await packageVersion(resolved.dir)
+      if (packaged !== undefined && packaged !== spec.version) {
+        throw new ExtensionError(
+          'extension-bad-manifest',
+          `package.json 版本 ${packaged} 与 npm 版本 ${spec.version} 不一致`,
+        )
+      }
+    }
+
+    const hash = await treeHash(resolved.dir)
+    const target = extensionRoot(dataRoot, kind, name)
+    const root = extensionsRoot(dataRoot, kind)
+
+    return await mutateLock(dataRoot, kind, async (lock) => {
+      const existing = lock[name]
+      if (existing !== undefined) {
+        const sameFrom = sameSource(existing.source, resolved.source)
+        const sameTree = sameFrom && existing.treeSha === hash.sha256
+        if (sameTree && (await exists(target))) {
+          return {
+            name,
+            version: manifest.version,
+            treeSha: hash.sha256,
+            duplicate: true,
+            repinned: false,
+          }
+        }
+        if (!sameTree && options.allowDrift !== true) {
+          const why = sameFrom
+            ? `${describeKind(kind)} \`${name}\` 的内容与 lock 不符（${existing.treeSha.slice(0, 12)} → ${hash.sha256.slice(0, 12)}）`
+            : `${describeKind(kind)} \`${name}\` 已用另一来源安装`
+          throw new ExtensionError(
+            sameFrom ? 'extension-drift' : 'extension-conflict',
+            `${why}；确认后加 \`--allow-drift\` 重钉`,
+          )
+        }
+      }
+
+      await mkdir(root, { recursive: true })
+      const stage = join(root, `${TMP_PREFIX}${name}-${randomUUID().slice(0, 8)}`)
+      await cp(resolved.dir, stage, { recursive: true, verbatimSymlinks: true })
+      try {
+        await swap(stage, target)
+      } catch (error) {
+        await rm(stage, { recursive: true, force: true })
+        throw error
+      }
+
+      const entry: LockEntry = {
+        version: manifest.version,
+        treeSha: hash.sha256,
+        source: resolved.source,
+        installedAt: now,
+        enabled: true,
+      }
+      lock[name] = entry
+      await writeLock(dataRoot, kind, lock)
+      return {
+        name,
+        version: manifest.version,
+        treeSha: hash.sha256,
+        duplicate: false,
+        repinned: existing !== undefined,
+      }
+    })
+  } finally {
+    await resolved.cleanup()
+  }
+}
+
+/**
+ * 列表：不执行插件代码，但会重算哈希，所以能如实报 `drift` 与 `residue`。
+ * 有宿主之后 `installed` 才会细分出 `active` / `pending`。
+ */
+export async function list(dataRoot: string, kind: ExtensionKind): Promise<InstalledExtension[]> {
+  const lock = await readLock(dataRoot, kind)
+  const names = Object.keys(lock).sort()
+  const out: InstalledExtension[] = []
+  for (const name of names) {
+    const entry = lock[name]
+    if (entry === undefined) continue
+    const dir = extensionRoot(dataRoot, kind, name)
+    if (!(await exists(dir))) {
+      out.push({ name, kind, entry, state: 'residue' })
+      continue
+    }
+    const hash: TreeHash | undefined = await treeHash(dir).catch(() => undefined)
+    const state =
+      hash?.sha256 === entry.treeSha
+        ? (entry.state ?? (entry.enabled ? 'installed' : 'disabled'))
+        : 'drift'
+    out.push({ name, kind, entry, state })
+  }
+  return out
+}
+
+export interface RemoveResult {
+  readonly name: string
+  readonly version: string
+  /** 残留说明；没有就是空数组。清单与目录都在这一步清掉。 */
+  readonly notes: readonly string[]
+}
+
+/** 卸载：删目录、删 lock 条目。残留断言（fiber/工具面）在宿主接上后补。 */
+export async function remove(
+  dataRoot: string,
+  kind: ExtensionKind,
+  name: string,
+): Promise<RemoveResult> {
+  const target = extensionRoot(dataRoot, kind, name)
+  return mutateLock(dataRoot, kind, async (lock) => {
+    const entry = lock[name]
+    if (entry === undefined) {
+      throw new ExtensionError('extension-missing', `没有装${describeKind(kind)} \`${name}\``)
+    }
+    const notes: string[] = []
+    if (!(await exists(target))) notes.push('目录已不在（按 residue 处理）')
+    await rm(target, { recursive: true, force: true })
+    delete lock[name]
+    await writeLock(dataRoot, kind, lock)
+    return { name, version: entry.version, notes }
+  })
+}

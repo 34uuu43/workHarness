@@ -212,6 +212,12 @@ importers:
         specifier: workspace:*
         version: link:../../sandbox
 
+  packages/extensions:
+    dependencies:
+      '@wh/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/graph:
     dependencies:
       '@wh/contracts':
@@ -232,6 +238,9 @@ importers:
       '@wh/executor-acp':
         specifier: workspace:*
         version: link:../executors/opencode-acp
+      '@wh/extensions':
+        specifier: workspace:*
+        version: link:../extensions
       '@wh/graph':
         specifier: workspace:*
         version: link:../graph
