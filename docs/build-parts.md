@@ -76,3 +76,29 @@ M3 约束：
 - 重启不自动续跑 `running`，统一记 `interrupted`，续跑由人或 `queue retry` 决定。
 - 通知失败不改 run 判定；载荷不带连接表与 key。
 - 验收降级：机器常开（使用者保证），只验 `kill -9` 重启，**断电/重启自愈不验**、7 天浸泡压成 ≥2 小时加速浸泡，明写在 roadmap。
+
+M4 ����� skill��ADR-0011���������嵥��У�飬���ж�����װ�����й���ע�����װ�ز�����㡣
+
+34. ADR-0011 ���ĵ� + ������д + roadmap �ھ������ĵ����ݰ�������
+35. ����� skill ���嵥/��/Ŀ¼��ϣ/��ԴУ�飺`plugin|skill install|list|remove`��`lock.json` ԭ��д��`latest` ��Ư�ƾ�װ
+36. ��������������� ctx��`ctx.tools` ע��������� 5 �볬ʱ�����ϼ����� `10 ���� 3 ��` �۶ϡ�`plugin list` ��ʵ״̬
+37. �����棺MCP `tools/list` / `tools/call` �� `contract.tools` ��������`tool` �ڵ㰴 `<plugin>.<tool>` �ɷ������ߵ��� 60 ��Ӳ��
+38. skill ע���� lint��`skills` �ڵ��ֶΡ�`SKILL.md` frontmatter У�顢ִ���� `skills.paths`��`skillSetSha` �� `run-start`������ lint ����
+39. �ȼ��ء�ж�ز������ԡ�`wh_plugin`/`wh_skill` ��װ�����գ��� dsh ��״̬�ھ������Ϊ�գ�
+
+M4 插件与 skill（ADR-0011）。先有清单与校验，才有东西可装；先有工具注册表，装载才有落点。
+
+34. ADR-0011 落文档 + 本表续写 + roadmap 口径（纯文档，已批 2026-12-14）
+35. 插件与 skill 的清单/锁/目录哈希/来源校验：`plugin|skill install|list|remove`、`lock.json` 原子写、`latest` 与漂移拒装
+36. 插件宿主：独立子 ctx、`ctx.tools` 注册表、激活 5 秒超时、故障计数与 `10 分钟 3 次` 熔断、`plugin list` 诚实状态
+37. 工具面：MCP `tools/list` / `tools/call` 按 `contract.tools` 白名单、`tool` 节点按 `<plugin>.<tool>` 派发、工具调用 60 秒硬顶
+38. skill 注入与 lint：`skills` 节点字段、`SKILL.md` frontmatter 校验、执行器 `skills.paths`、`skillSetSha` 进 `run-start`、四条 lint 规则
+39. 热加载、卸载残留断言、`wh_plugin`/`wh_skill` 自装、验收（含 dsh 包状态口径与残留为空）
+
+M4 约束：
+
+- 插件只拿子 ctx，看不见执行器、调度器、board；一切副作用挂在 fiber 上。
+- 工具只碰 `work`/`inbox`/`out` 三个目录；返回文本 ≤ 64 KB。
+- 权限是声明式审计，不写成沙箱；dsh 插件只承诺装载与状态，不承诺功能。
+- `latest`、范围符、带目录哈希不符一律拒装；卸载残留报 `residue`，不静默。
+- 一次 run 内工具面不变，新工具要下一个节点才出现。

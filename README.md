@@ -20,6 +20,7 @@
 | [docs/adr/0008-graph-versioning.md](docs/adr/0008-graph-versioning.md)                   | 图版本、迁移文件、fixture 重放与 CI 拦截                             |
 | [docs/adr/0009-model-connections.md](docs/adr/0009-model-connections.md)                 | 模型连接表与按节点绑定：名字是逻辑槽位，地址只在表里                 |
 | [docs/adr/0010-triggers-and-queue.md](docs/adr/0010-triggers-and-queue.md)               | 触发源与持久队列：投递与执行解耦，去重/重试/恢复都在队列层           |
+| [docs/adr/0011-plugins-and-skills.md](docs/adr/0011-plugins-and-skills.md)               | 插件与 skill：目录哈希锁定、独立子 ctx、熔断、按节点注入             |
 | [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)             | opencode ACP 全部实测事实与坑（执行器据此实现）                      |
 | [docs/architecture.md](docs/architecture.md)                                             | 分层、上下文包、仓库结构、不变量、契约边界                           |
 | [docs/graph-versioning.md](docs/graph-versioning.md)                                     | 图升版手册：迁移文件、fixture、回归、CI 行为                         |
@@ -43,12 +44,12 @@
 
 ```
 packages/contracts*   # 纯类型契约，不 import 任何 dsh/opencode 实现
-packages/kernel*      # Cordis 引导、profile 装配、执行器注册；CLI：doctor/boot/graph/run/resume/board/trace
+packages/kernel*      # Cordis 引导、profile 装配、执行器注册、triggers/daemon/notify；CLI：doctor/boot/graph/run/resume/board/trace/queue
 packages/graph*       # YAML 严格解析、DSL 校验、深度、lint
 packages/runs*        # board、pack 物化/冻结、CAS、摘要校验、spawn 控制器、调度器
 packages/sandbox*     # job object 围栏、NTFS 写保护 ACL、降级 taskkill/进程组
 packages/platform*    # 平台能力矩阵与探测
-packages/queue*       # 持久队列：条目即目录、去重索引、状态机（daemon 见 M3 后续步）
+packages/queue*       # 持久队列：条目即目录、去重索引、状态机
 packages/executors/
   opencode-acp*       # 主执行器：每节点一个 ACP 会话
 graphs/               # 图定义（仅追加，带版本）
@@ -57,11 +58,9 @@ graphs/               # 图定义（仅追加，带版本）
 计划中（尚无目录）：
 
 ```
-packages/triggers     # cron / at / watch / webhook / event
+packages/extensions   # 插件宿主与工具注册表、skill 注册表、lock 与目录哈希（ADR-0011）
 packages/executors/opencode-cli、dsh-native
-packages/skills       # skill 注册/安装/校验（SKILL.md 兼容）
 packages/board        # 图与状态视图
-skills/ plugins/      # 一等公民扩展件
 ```
 
 ## 跑起来
@@ -151,7 +150,7 @@ pnpm harness daemon [--jobs N] [--once] [--port 7521] [--host 0.0.0.0]  # 认领
 
 ## 状态
 
-M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知、arm64 真机；其余已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、代码签名与自动更新通道、安装包。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
+M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M4（插件与 skill）在做：设计见 [ADR-0011](docs/adr/0011-plugins-and-skills.md)，尚未落代码。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡、Linux 桌面通知、arm64 真机；其余已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、深度降权的剩余项（禁 git push、按深度收窄 spawn 数）、运行期 `diskBytes` 计量、代码签名与自动更新通道、安装包。目标平台与分发形态见 ADR-0002（Windows 安装包为主，Linux 仅 CLI）。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

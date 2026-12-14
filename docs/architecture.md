@@ -7,7 +7,7 @@
 
 ```
 L5 界面        board（图 + 节点状态）· Windows: TUI/Web/HTTP/ACP/CLI · Linux: 仅 CLI/ACP
-L4 扩展        plugins/ · skills/（注册、校验、沙箱、按节点装载）
+L4 扩展        plugins/ · skills/（manifest、目录哈希、独立 ctx、熔断、按节点注入；ADR-0011）
 L3 自动化      triggers（cron/at/watch/webhook/event）· 持久队列 · 重试退避 · 并发与预算 · 终态通知
 L2 图          graph DSL · 版本 · 迁移 · 输入边物化 · 深度降权 · 节点闸门 · 产物契约
 L1 运行        node 状态机 · board（只追加事件）· 包冻结 · 摘要校验 · CAS 产物 · 恢复
@@ -194,15 +194,16 @@ packages/
   runs/          # node 状态机、board、pack 冻结、摘要校验、CAS、spawn 控制器、调度器
   queue/         # 持久队列：条目状态机、去重索引、退避重试、单实例锁（ADR-0010）
   sandbox/       # job object 围栏、NTFS 写保护 ACL、spawn 选项；无绑定时降级 taskkill/进程组
-  skills/        # SKILL.md 注册、来源校验、依赖解析、按节点注入（计划）
+  extensions/    # 插件宿主与工具注册表、skill 注册表、目录哈希与 lock（计划，ADR-0011）
   executors/
     opencode-acp/  # 已实现。每节点一个新 ACP 会话，cwd=work，权限档按 depth
     opencode-cli/  # 计划
     dsh-native/    # 计划（进程内，arm64 默认关）
   board/         # 图与状态视图（计划）
 graphs/          # 图定义：<id>/v<N>.yaml（发布后只读）+ fixtures 回放录制
-skills/ plugins/ # 计划
 ```
+
+运行时安装在 `<安装根>/data/plugins|skills/`（不进仓库），lock + 目录哈希校验见 [ADR-0011](adr/0011-plugins-and-skills.md)。
 
 ## 4. 不变量
 
@@ -215,7 +216,7 @@ skills/ plugins/ # 计划
 7. **产物按内容哈希寻址**；`pack.json` 记来源、节点、深度、清单哈希（执行器版本记在 board 的 `node-running`，不进 pack）。
 8. **预算硬上限**：`wallMs` 由调度器定时 `cancel` 硬收；token 在 `usage` 事件到达时判（一轮结束才拿到数，只能事后判死、掐不了中途）；`diskBytes` 目前只在 lint 校验，运行期还没量。
 9. **深度降权**：越深权限越窄，深度上限 4。
-10. skill/plugin 安装必须来源可溯（锁定 + 校验和 + provenance），禁 `latest`。
+10. skill/plugin 安装必须来源可溯（lock + 目录哈希；npm 按 integrity），禁 `latest`；权限是声明式审计，不是围栏。
 11. **图只升版、不静默改**：更低版本被下一版的 `extends` 内容哈希钉住，改父版必须重钉（`--repin`）或再升一版；每升一版配一份与 diff 对账得上的迁移文件。
 
 ## 5. 执行器契约
@@ -236,9 +237,9 @@ interface Executor {
 
 ## 6. 安全
 
-- 供应链：`--frozen-lockfile`、osv 扫描、skill 签名/校验和 + 白名单、禁 `latest`。
-- 插件独立 ctx，`dispose` 撤销副作用，崩溃熔断。
-- 审计：目前只落了 pack 哈希（`pack.json`）与执行器名（board `node-running`）；预算用量只在调度器内存里，模型/插件集哈希/skill 集哈希还没记。
+- 供应链：`--frozen-lockfile`、osv 扫描、skill/plugin 目录哈希 + lock、禁 `latest`；**不做签名**，registry 被投毒挡不住。
+- 插件拿独立子 ctx 与独立 label，副作用挂 fiber，`dispose` 一次收；10 分钟 3 次故障熔断，卸载有残留就报 `residue`。
+- 审计：pack 哈希（`pack.json`）与执行器名（board `node-running`）已在；M4 起 `run-start` 记插件集/skill 集哈希、`node-running` 记本节点工具面（ADR-0011 §3.10）；预算用量仍只在调度器内存里。
 - 密钥走 keychain/环境注入，不落 board；board 文本正则脱敏。
 - 节点只能碰到被授权的 `inbox`、自己的 `work`/`out`；I2 之后 `inbox` 与别人的 `out` 写不进，`cas/`、`nodes/` 也塞不进东西。**读**仍不设防：bash 能读兄弟、能出网，这是已知洞。
 
@@ -258,3 +259,4 @@ interface Executor {
 - 会话是按条数配额的（`MAX_SESSIONS_PER_RUN=200`），不按 token 预扣，所以一个节点跑飞只会撞并发和墙钟，不会逐 token 掐。
 - Windows 上 `inbox` 已用 NTFS ACL 写成只读（`DENY(WD,AD,DC)`），但读隔离、出网仍无拦截；真要硬隔离还得上 WSL2/容器。
 - 首版单机，无分布式；无图可视化编辑（YAML 为真源）。
+- 插件进程内装载，等于本机权限：`permissions` 只是声明式审计，绕过去没人拦。热加载靠 `fs.watch`，网络盘/容器挂载可能不触发。

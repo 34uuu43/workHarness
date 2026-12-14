@@ -86,11 +86,11 @@
 
 ## M4 插件与 skill
 
-- [ ] 插件 manifest + 校验 + 独立 ctx 装载 + 熔断
-- [ ] skill 注册/安装/校验/按节点注入；`SKILL.md` 兼容（dsh 与 opencode 双向可用）
-- [ ] 热加载（cordis-hmr）与卸载撤销验证
+- [ ] 插件 `plugin.json` manifest + 目录哈希/来源校验 + 独立子 ctx 装载 + 熔断（ADR-0011）
+- [ ] skill `skill.json`/`SKILL.md` 注册、安装、校验、按节点注入；目录保持中立，原样复制到 `~/.config/opencode/skills/` 也能用
+- [ ] 热加载（`fs.watch`）与卸载撤销验证；卸载有残留就报 `residue`
 - [ ] agent 自装插件后立即出现在工具面，下个节点即可用
-- **验收**：装 3 个社区 dsh 插件 + 2 个自写 skill，功能可用；卸载后无残留服务与定时器。
+- **验收**：装 3 个社区 dsh 包 + 3 个自写工具插件 + 2 个自写 skill；dsh 包只验 `plugin list` 状态诚实（`active` / `pending: <服务>`），不验功能；自写插件与 skill 在真模型节点里调通；改文件 2 秒内热加载并记 `drift`；故意抛错的插件 10 分钟 3 次后进 `quarantined`、重启仍不装、`--reset` 恢复；`plugin remove` 后工具面/监听/定时器为空且目录与 lock 条目消失；节点自装后下一个子节点 `tools/list` 可见并调通；被改过的 skill 起会话前报 `skill-drift` 且不烧 token。
 
 ## M5 多执行器与路由
 
@@ -119,7 +119,7 @@
 | 会话配额被 spawn 吃光           | 高   | 高   | `MAX_SESSIONS_PER_RUN=200` + 单父 8 子；撞了返回错误码而非崩            |
 | 自研状态机失控                  | 中   | 高   | 契约先行、单测覆盖状态转移、>3k 行触发复核                              |
 | 节点爆炸导致 token 成本失控     | 高   | 中   | 节点级预算硬顶 + 全局日预算 + 成本报表                                  |
-| 插件供应链投毒                  | 中   | 高   | 锁定 + 校验和 + 白名单 + 最小权限                                       |
+| 插件供应链投毒                  | 中   | 高   | 目录哈希 + lock、npm integrity、禁 `latest`、故障熔断；不做签名         |
 | arm64 原生件缺预编译            | 中   | 低   | arm64 默认只跑 opencode 执行器；`dsh-native` 在该平台关                 |
 | 图蔓延（一任务一图）            | 高   | 中   | 先复用后新建；`extends` 优先；每季度裁剪                                |
 | Windows 沙箱弱                  | 确定 | 中   | 先围栏 + staging；M3 前评估 WSL2                                        |
