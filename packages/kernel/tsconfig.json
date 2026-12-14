@@ -7,6 +7,7 @@
   "include": ["src/**/*.ts", "test/**/*.ts"],
   "references": [
     { "path": "../contracts" },
+    { "path": "../extensions" },
     { "path": "../platform" },
     { "path": "../graph" },
     { "path": "../queue" },

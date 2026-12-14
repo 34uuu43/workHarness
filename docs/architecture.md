@@ -194,7 +194,7 @@ packages/
   runs/          # node 状态机、board、pack 冻结、摘要校验、CAS、spawn 控制器、调度器
   queue/         # 持久队列：条目状态机、去重索引、退避重试、单实例锁（ADR-0010）
   sandbox/       # job object 围栏、NTFS 写保护 ACL、spawn 选项；无绑定时降级 taskkill/进程组
-  extensions/    # 插件宿主与工具注册表、skill 注册表、目录哈希与 lock（计划，ADR-0011）
+  extensions/    # 插件宿主与工具注册表、skill 注册表、目录哈希与 lock（ADR-0011）
   executors/
     opencode-acp/  # 已实现。每节点一个新 ACP 会话，cwd=work，权限档按 depth
     opencode-cli/  # 计划

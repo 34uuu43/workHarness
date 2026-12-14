@@ -30,6 +30,8 @@ import {
 } from '@wh/graph'
 import { assertSupported, detect, resolveHome, seedGraphs, type Feature } from '@wh/platform'
 import { isQueueState, newEntryId, Queue, QUEUE_STATES } from '@wh/queue'
+import type { ExtensionKind } from '@wh/extensions'
+import { install, list, remove, shortSha, sourceText } from '@wh/extensions'
 import { nodeDir, readBoard, Cas, casRoot, type BoardEvent } from '@wh/runs'
 import { boot } from './app.ts'
 import { connectionTable } from './connections.ts'
@@ -742,6 +744,94 @@ queue
       console.log(`已拉回 pending：${id}`)
     })(),
   )
+
+/** 插件与 skill 的命令形状相同，只有目录与清单不同。 */
+function extensionCommands(kind: ExtensionKind): void {
+  const group = program
+    .command(kind)
+    .description(
+      kind === 'plugin'
+        ? '插件：安装、列表、卸载（不执行插件代码）'
+        : 'skill：安装、列表、卸载（不执行 skill）',
+    )
+
+  group
+    .command(`install <name>`)
+    .description('从本地目录或 npm 精确版本安装')
+    .option('--data <dir>', '数据根目录')
+    .option('--path <dir>', '本地来源目录')
+    .option('--npm <name@version>', 'npm 来源，必须精确版本')
+    .option('--allow-drift', '内容或来源变了也重钉')
+    .option('--registry <url>', 'npm registry，缺省读 WH_NPM_REGISTRY')
+    .action(
+      (
+        name: string,
+        opts: {
+          data?: string
+          path?: string
+          npm?: string
+          allowDrift?: boolean
+          registry?: string
+        },
+      ) =>
+        guard(async () => {
+          const result = await install({
+            dataRoot: dataRootOf(opts.data),
+            kind,
+            name,
+            ...(opts.path === undefined ? {} : { path: opts.path }),
+            ...(opts.npm === undefined ? {} : { npm: opts.npm }),
+            ...(opts.allowDrift === true ? { allowDrift: true } : {}),
+            ...(opts.registry === undefined ? {} : { registry: opts.registry }),
+          })
+          if (result.duplicate) {
+            console.log(`已在安装根（同来源同哈希，未重复拷贝）：${result.name}@${result.version}`)
+            return
+          }
+          console.log(
+            `${result.repinned ? '已重钉' : '已安装'} ${kind} ${result.name}@${result.version}  ${shortSha(result.treeSha)}`,
+          )
+        })(),
+    )
+
+  group
+    .command('list')
+    .description('列出已安装项与状态（不执行代码）')
+    .option('--data <dir>', '数据根目录')
+    .option('--json', '原始 JSON')
+    .action((opts: { data?: string; json?: boolean }) =>
+      guard(async () => {
+        const entries = await list(dataRootOf(opts.data), kind)
+        if (opts.json === true) {
+          for (const entry of entries) console.log(JSON.stringify(entry))
+          return
+        }
+        for (const entry of entries) {
+          const sha = shortSha(entry.entry.treeSha)
+          console.log(
+            `${entry.name}  ${entry.entry.version}  ${sha}  ${sourceText(entry.entry.source)}  ${entry.state}`,
+          )
+        }
+        if (entries.length === 0) console.log('（空）')
+      })(),
+    )
+
+  group
+    .command('remove <name>')
+    .description('删目录与 lock 条目')
+    .option('--data <dir>', '数据根目录')
+    .action((name: string, opts: { data?: string }) =>
+      guard(async () => {
+        const result = await remove(dataRootOf(opts.data), kind, name)
+        console.log(`已移除 ${kind} ${result.name}@${result.version}`)
+        for (const note of result.notes) console.log(`注意：${note}`)
+        console.log('在途工具调用不等；目录已删只影响下一次调用。')
+      })(),
+    )
+}
+
+extensionCommands('plugin')
+extensionCommands('skill')
 
 program
   .command('daemon')
