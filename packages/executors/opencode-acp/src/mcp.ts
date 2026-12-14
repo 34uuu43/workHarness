@@ -1,9 +1,11 @@
 import type { spawn } from 'node:child_process'
 import type { SpawnRequest, SpawnResult } from '@wh/contracts'
+import type { BridgeTool } from './bridge.ts'
 
 /**
- * 宿主挂给节点的 stdio MCP，只暴露一个 `wh_spawn`。
- * 这是动态图唯一的扩口：模型看到的是普通工具，落点是 `RunCtx.spawn`。
+ * 宿主挂给节点的 stdio MCP。默认只有 `wh_spawn` —— 动态图唯一的扩口。
+ * 节点声明了 `contract.tools` 时，再按白名单多出插件工具，名字是
+ * `wh_<plugin>_<tool>`，调用打回父进程的回调口。
  *
  * 服务端也走"按行 JSON"，和 ACP 一样；不引 SDK，省依赖也省版本漂移。
  */
@@ -88,6 +90,10 @@ interface Message {
 
 export interface McpServerOptions {
   readonly onSpawn: (request: SpawnRequest) => Promise<SpawnResult>
+  /** 本节点的工具快照；缺省 = 只有 `wh_spawn`。只取一次，之后钉住。 */
+  readonly listTools?: () => Promise<readonly BridgeTool[]>
+  /** 收到的是**全名**（`<plugin>.<tool>`），MCP 名字到这里已经换回来了。 */
+  readonly callTool?: (fullName: string, args: Record<string, unknown>) => Promise<string>
   readonly log?: (line: string) => void
 }
 
@@ -99,6 +105,19 @@ export function serveMcp(
 ): void {
   const send = (payload: Message): void => {
     output.write(`${JSON.stringify({ jsonrpc: '2.0', ...payload })}\n`)
+  }
+
+  // 目录只取一次就钉住：父进程那边本来也是会话级快照，同一次会话里名字必须稳定。
+  // 记的是 promise，两条请求并发进来也只打一次父进程。
+  let loaded: Promise<readonly BridgeTool[]> | null = null
+  const tools = async (): Promise<readonly BridgeTool[]> => {
+    loaded ??= options.listTools === undefined ? Promise.resolve([]) : options.listTools()
+    try {
+      return await loaded
+    } catch (error) {
+      loaded = null
+      throw error
+    }
   }
 
   let buffer = ''
@@ -117,7 +136,7 @@ export function serveMcp(
         options.log?.(`[mcp] 坏行：${line.slice(0, 120)}`)
         continue
       }
-      void handle(message, send, options)
+      void handle(message, send, options, tools)
     }
   })
 }
@@ -126,6 +145,7 @@ async function handle(
   message: Message,
   send: (payload: Message) => void,
   options: McpServerOptions,
+  tools: () => Promise<readonly BridgeTool[]>,
 ): Promise<void> {
   if (message.method === 'initialize') {
     send({
@@ -141,6 +161,7 @@ async function handle(
   if (message.method === 'notifications/initialized') return
 
   if (message.method === 'tools/list') {
+    const extra = options.listTools === undefined ? [] : await tools().catch(() => [])
     send({
       id: message.id,
       result: {
@@ -151,6 +172,11 @@ async function handle(
               '扩一个子节点。默认等它终结并返回摘要（≤8 KB）；await:false 才并行。被拒与失败都走返回值，不抛错。',
             inputSchema: SPAWN_SCHEMA,
           },
+          ...extra.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          })),
         ],
       },
     })
@@ -163,20 +189,44 @@ async function handle(
   }
 
   const name = message.params?.['name']
-  if (name !== SPAWN_TOOL) {
-    send({
-      id: message.id,
-      result: { isError: true, content: [{ type: 'text', text: `未知工具：${String(name)}` }] },
-    })
-    return
-  }
-
   const args = message.params?.['arguments']
   if (args === undefined || typeof args !== 'object' || args === null) {
     send({
       id: message.id,
       result: { isError: true, content: [{ type: 'text', text: '缺 arguments' }] },
     })
+    return
+  }
+
+  if (name !== SPAWN_TOOL) {
+    if (typeof name !== 'string' || options.callTool === undefined) {
+      send({
+        id: message.id,
+        result: { isError: true, content: [{ type: 'text', text: `未知工具：${String(name)}` }] },
+      })
+      return
+    }
+    // MCP 名字是拍平的（`wh_a_b`），注册表要的是全名（`a.b`）。
+    const matched = (await tools().catch(() => [])).find((tool) => tool.name === name)
+    if (matched === undefined) {
+      send({
+        id: message.id,
+        result: { isError: true, content: [{ type: 'text', text: `未知工具：${name}` }] },
+      })
+      return
+    }
+    try {
+      const text = await options.callTool(matched.full, args as Record<string, unknown>)
+      send({ id: message.id, result: { content: [{ type: 'text', text }] } })
+    } catch (error) {
+      send({
+        id: message.id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }],
+        },
+      })
+    }
     return
   }
 
@@ -200,7 +250,7 @@ export interface McpHandle {
 }
 
 /**
- * ACP `session/new` 要的 mcpServers 条目形状；`url` 是父进程的回调口。
+ * ACP `session/new` 要的 mcpServers 条目形状；`url` 是父进程回调口的基址。
  *
  * 起的是 `.ts` 源码：Node 22 自带类型擦除（`--experimental-strip-types`），
  * 不依赖 `tsx`，也就不会因为 ACP 子进程的 cwd 是节点 `work/` 而解析不到。
@@ -211,6 +261,6 @@ export function mcpServerEntry(entry: string, url: string): Record<string, unkno
     name: 'wh',
     command: process.execPath,
     args: [...(entry.endsWith('.ts') ? ['--experimental-strip-types'] : []), entry],
-    env: [{ name: 'WH_SPAWN_URL', value: url }],
+    env: [{ name: 'WH_BRIDGE_URL', value: url }],
   }
 }

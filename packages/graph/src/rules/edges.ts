@@ -1,3 +1,4 @@
+import { isToolName } from '@wh/contracts'
 import { asArray, asRecord, asString } from '../types.ts'
 import type { Ctx } from '../types.ts'
 import { FROM_KINDS, GATE_KINDS, SHARE_VALUES } from '../schema/v1.ts'
@@ -155,8 +156,20 @@ function shape(ctx: Ctx, index: number, node: Record<string, unknown>, known: Kn
       'agent 节点必须写 executor',
     )
   }
-  if (kind === 'tool' && asString(node['tool']) === undefined) {
-    ctx.report('edge/node', 'error', 'no-tool', ['nodes', index, 'tool'], 'tool 节点必须写 tool')
+  if (kind === 'tool') {
+    const tool = asString(node['tool'])
+    if (tool === undefined) {
+      ctx.report('edge/node', 'error', 'no-tool', ['nodes', index, 'tool'], 'tool 节点必须写 tool')
+    } else if (!isToolName(tool)) {
+      // 没有点的老写法还能跑，但只在一个插件都没装时走兜底，不能当常规用法。
+      ctx.report(
+        'edge/node',
+        'warn',
+        'tool-shape',
+        ['nodes', index, 'tool'],
+        `\`${tool}\` 不是 \`<plugin>.<tool>\`；本机装了插件就找不到它`,
+      )
+    }
   }
 
   const inputs = node['inputs']

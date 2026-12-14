@@ -1,7 +1,7 @@
 import { withWritableDir } from '@wh/sandbox'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { Budget, ContextPack, Node, PackOrigin, RunId } from '@wh/contracts'
+import type { Budget, ContextPack, Node, PackOrigin, RunId, ToolDescriptor } from '@wh/contracts'
 import { Cas, hashOf } from './cas.ts'
 import { briefOf } from './brief.ts'
 import {
@@ -26,6 +26,8 @@ export interface MaterializeOptions {
   readonly resolve?: Resolver
   /** 给了就用冻结包，不再重新解析输入（重跑走这条路）。 */
   readonly frozen?: ContextPack
+  /** 确实装上的声明工具，brief 里带说明用。 */
+  readonly tools?: readonly ToolDescriptor[]
   readonly now?: number
 }
 
@@ -82,7 +84,10 @@ export async function materialize(options: MaterializeOptions): Promise<Material
   }
 
   await writePack(dir, pack)
-  await place(briefPath(dataRoot, runId, node.id), Buffer.from(briefOf(node, pack, budget), 'utf8'))
+  await place(
+    briefPath(dataRoot, runId, node.id),
+    Buffer.from(briefOf(node, pack, budget, options.tools ?? []), 'utf8'),
+  )
   await indexLevel(dataRoot, runId, levelOfNode(node.parent), pack)
 
   return { pack, dir }

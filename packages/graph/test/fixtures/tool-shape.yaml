@@ -1,0 +1,26 @@
+id: tool-shape
+version: 1
+schemaVersion: 1
+title: 工具名没有点
+trigger:
+  kind: manual
+concurrency:
+  maxConcurrentSessions: 1
+  sharedLevel: serial
+onFailure: abort
+budget:
+  tokens: 1000
+  wallMs: 1000
+  diskBytes: 1024
+nodes:
+  - id: publish
+    kind: tool
+    tool: publish
+    contract:
+      objective: 发布
+      format: 原样落盘
+      boundaries:
+        - 不改写
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown

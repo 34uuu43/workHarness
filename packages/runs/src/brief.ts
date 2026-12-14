@@ -1,4 +1,4 @@
-import type { Budget, ContextPack, Node } from '@wh/contracts'
+import type { Budget, ContextPack, Node, ToolDescriptor } from '@wh/contracts'
 import { SUMMARY_MAX_BYTES } from '@wh/contracts'
 
 const originText = (origin: ContextPack['entries'][number]['origin']): string =>
@@ -7,8 +7,14 @@ const originText = (origin: ContextPack['entries'][number]['origin']): string =>
 /**
  * 契约简报。运行期生成，只有契约与包清单，不含任何对话。
  * 固定小节顺序，方便人读，也方便回放时做文本 diff。
+ * `available` 是**确实装上**的声明工具，用来带说明；没装上的照名字标 `未装机`。
  */
-export function briefOf(node: Node, pack: ContextPack, budget: Budget): string {
+export function briefOf(
+  node: Node,
+  pack: ContextPack,
+  budget: Budget,
+  available: readonly ToolDescriptor[] = [],
+): string {
   const lines: string[] = []
 
   lines.push(`# 节点 ${node.id}`, '')
@@ -24,10 +30,19 @@ export function briefOf(node: Node, pack: ContextPack, budget: Budget): string {
   lines.push('')
   lines.push('## 工具', '')
   const tools = node.contract.tools ?? []
-  lines.push(
-    tools.length === 0 ? '无（只能用 shell 与本目录）' : tools.map((t) => `- ${t}`).join('\n'),
-    '',
-  )
+  if (tools.length === 0) {
+    lines.push('无（只能用 shell 与本目录）', '')
+  } else {
+    // 只展开名字不够用：模型得知道每个工具干什么。没装上的如实标出来。
+    const known = new Map(available.map((tool) => [tool.name, tool.description]))
+    for (const name of tools) {
+      const description = known.get(name)
+      lines.push(
+        description === undefined ? `- \`${name}\`（未装机）` : `- \`${name}\` — ${description}`,
+      )
+    }
+    lines.push('')
+  }
   lines.push('## 可用输入（`inbox/`，只读）', '')
   if (pack.entries.length === 0) {
     lines.push('无输入，按目标自行展开。', '')

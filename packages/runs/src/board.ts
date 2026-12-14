@@ -20,7 +20,13 @@ export type BoardEvent =
     }
   | { readonly kind: 'node-spawned'; readonly node: NodeId; readonly spawner: NodeId }
   | { readonly kind: 'node-ready'; readonly node: NodeId }
-  | { readonly kind: 'node-running'; readonly node: NodeId; readonly executor: string }
+  | {
+      readonly kind: 'node-running'
+      readonly node: NodeId
+      readonly executor: string
+      /** 本节点手上的工具名（排序）；回放才看得出当时有什么。 */
+      readonly tools: readonly string[]
+    }
   | {
       readonly kind: 'pack-frozen'
       readonly node: NodeId

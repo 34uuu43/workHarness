@@ -27,6 +27,22 @@ export interface ToolCtx {
   readonly log: (line: string) => void
 }
 
+/** 目录用：执行器只拿这三样，拿不到 `run`。 */
+export interface ToolDescriptor {
+  readonly name: string
+  readonly description: string
+  readonly parameters: Record<string, unknown>
+}
+
+/**
+ * 执行器看到的工具面。宿主实现，已经按节点的 `contract.tools` 收窄；
+ * 没装插件时给 `undefined`，面上就只剩执行器自己的入口。
+ */
+export interface ToolHost {
+  list(): readonly ToolDescriptor[]
+  call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string>
+}
+
 /** 单次工具返回的硬上限；超了截断并注明。 */
 export const MAX_TOOL_TEXT = 64 * 1024
 

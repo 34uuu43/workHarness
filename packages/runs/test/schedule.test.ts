@@ -18,7 +18,7 @@ import {
 import { readBoard } from '../src/board.ts'
 import { createSpawnRuntime, type SpawnRuntime } from '../src/host.ts'
 import { SessionPool } from '../src/lease.ts'
-import { Scheduler } from '../src/schedule.ts'
+import { Scheduler, type SchedulerOptions } from '../src/schedule.ts'
 import { DEFAULT_SPAWN_LIMITS, type SpawnLimits } from '../src/spawn.ts'
 
 const rid = runId('r1')
@@ -104,7 +104,12 @@ interface Harness {
   readonly dataRoot: string
 }
 
-async function harness(def: GraphDef, executor: Executor, concurrency = 4): Promise<Harness> {
+async function harness(
+  def: GraphDef,
+  executor: Executor,
+  concurrency = 4,
+  tools?: SchedulerOptions['tools'],
+): Promise<Harness> {
   const dataRoot = await workspace()
   const pool = new SessionPool(concurrency)
   const runtime = createSpawnRuntime({
@@ -120,6 +125,7 @@ async function harness(def: GraphDef, executor: Executor, concurrency = 4): Prom
     graph: { ...def, concurrency: { ...def.concurrency, maxConcurrentSessions: concurrency } },
     runtime,
     executor,
+    ...(tools === undefined ? {} : { tools }),
   })
   return { scheduler, runtime, dataRoot }
 }
@@ -556,7 +562,7 @@ describe('宿主内节点', () => {
         }),
         node('publish', {
           kind: 'tool',
-          tool: 'publish.report',
+          tool: 'publish',
           needs: [nodeId('digest')],
           inputs: [{ from: { kind: 'node', node: nodeId('digest'), path: 'summary.md' } }],
         }),
@@ -578,8 +584,133 @@ describe('宿主内节点', () => {
       join(h.dataRoot, 'runs', rid, 'nodes', 'publish', 'out', 'summary.md'),
       'utf8',
     )
-    expect(publish).toContain('publish.report')
+    expect(publish).toContain('publish')
     expect(publish).toContain('# 汇总：1 份输入')
+    const log = await readFile(join(h.dataRoot, 'runs', rid, 'nodes', 'publish', 'acp.log'), 'utf8')
+    expect(log).toContain('旧兜底')
+  })
+
+  it('有工具面时 tool 节点按全名派发，args 是物化后的 inbox 路径', async () => {
+    const seen: { name: string; args: Record<string, unknown> }[] = []
+    const tools: SchedulerOptions['tools'] = (_node, _paths) => ({
+      list: () => [{ name: 'echo.a', description: '回声', parameters: { type: 'object' } }],
+      call: async (name, args) => {
+        seen.push({ name, args })
+        return `回声 ${(args['inputs'] as readonly string[]).length} 份\n`
+      },
+    })
+    const h = await harness(
+      graph([
+        node('root'),
+        node('publish', {
+          kind: 'tool',
+          tool: 'echo.a',
+          needs: [nodeId('root')],
+          inputs: [{ from: { kind: 'node', node: nodeId('root'), path: 'summary.md' } }],
+        }),
+      ]),
+      stub({ writes: { root: 'summary.md' } }),
+      4,
+      tools,
+    )
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('publish'))).toBe('succeeded')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.name).toBe('echo.a')
+    const inputs = seen[0]?.args['inputs'] as string[]
+    expect(inputs).toHaveLength(1)
+    expect(inputs[0]).toMatch(/nodes[\\/]publish[\\/]inbox[\\/]summary\.md$/)
+    const out = await readFile(
+      join(h.dataRoot, 'runs', rid, 'nodes', 'publish', 'out', 'summary.md'),
+      'utf8',
+    )
+    expect(out).toContain('回声 1 份')
+  })
+
+  it('工具面里没有这个名字就是 tool-not-found', async () => {
+    const tools: SchedulerOptions['tools'] = () => ({
+      list: () => [{ name: 'echo.a', description: '回声', parameters: { type: 'object' } }],
+      call: async () => 'x',
+    })
+    const h = await harness(
+      graph([
+        node('root'),
+        node('publish', { kind: 'tool', tool: 'ghost.z', needs: [nodeId('root')] }),
+      ]),
+      stub({ writes: { root: 'summary.md' } }),
+      4,
+      tools,
+    )
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('publish'))).toBe('failed')
+    const events = await kinds(h.dataRoot)
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: 'node-failed', code: 'tool-not-found' }),
+    )
+  })
+
+  it('工具抛错按其错误码收口', async () => {
+    const tools: SchedulerOptions['tools'] = () => ({
+      list: () => [{ name: 'echo.a', description: '回声', parameters: { type: 'object' } }],
+      call: async () => {
+        throw Object.assign(new Error('超过 60000ms 被掐断'), { code: 'plugin-timeout' })
+      },
+    })
+    const h = await harness(
+      graph([
+        node('root'),
+        node('publish', { kind: 'tool', tool: 'echo.a', needs: [nodeId('root')] }),
+      ]),
+      stub({ writes: { root: 'summary.md' } }),
+      4,
+      tools,
+    )
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('publish'))).toBe('failed')
+    const events = await kinds(h.dataRoot)
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: 'node-failed', code: 'plugin-timeout' }),
+    )
+  })
+
+  it('board 的 node-running 记下本节点的工具面，agent 才能拿到', async () => {
+    const tools: SchedulerOptions['tools'] = (node) =>
+      node.kind === 'agent'
+        ? {
+            list: () => [
+              { name: 'echo.b', description: '乙', parameters: { type: 'object' } },
+              { name: 'echo.a', description: '甲', parameters: { type: 'object' } },
+            ],
+            call: async () => '',
+          }
+        : undefined
+    let received: readonly string[] | undefined
+    const probe: Executor = {
+      kind: 'stub',
+      capabilities: () => [],
+      async cancel() {},
+      async *run(req: RunRequest, ctx: RunCtx): AsyncIterable<RunEvent> {
+        received = ctx.tools?.list().map((item) => item.name)
+        await mkdir(req.paths.out, { recursive: true })
+        await writeFile(join(req.paths.out, 'summary.md'), 'x\n', 'utf8')
+        yield { kind: 'done', stopReason: 'completed' }
+      },
+    }
+    const h = await harness(graph([node('root')]), probe, 4, tools)
+
+    await h.scheduler.start()
+    expect(received).toEqual(['echo.b', 'echo.a'])
+    const events = await kinds(h.dataRoot)
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: 'node-running',
+        node: 'root',
+        tools: ['echo.a', 'echo.b'],
+      }),
+    )
   })
 
   it('上游摘要超过声明上限时按字节截断，留一行说明', async () => {
