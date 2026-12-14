@@ -201,9 +201,9 @@ daemon 常驻时热加载立即生效；`harness run` 只在启动时扫一遍�
 
 - `SKILL.md` 必须是入口，frontmatter 必须有 `name` 与 `description`，`name` 与目录名、manifest 三者一致；其余字段原样保留（`argument-hint`、`metadata` 等），保证同一目录复制到 `~/.config/opencode/skills/` 也能用。
 - 安装、校验、来源、`latest` 规则与插件同构；锁定在 `data/skills/lock.json`，同样算目录哈希、装载前核对、漂移拒用。
-- **注入**：agent 节点头 `skills: [name]` 由调度器解析成 `SkillRef{name, sha256}`（清单缺失 → `skill-not-found`，哈希不符 → `skill-drift`，都在起会话前，不烧 token），执行器把各 skill 的绝对目录写进节点自己的 `opencode.json` 的 `skills: ["<abs>", …]`（数组形式；对象 `{paths}` 形式已 deprecated），并把 `skills` 加进 `AcpExecutor.capabilities()`。skill 目录只读，节点改不了。用 `opencode debug skill` 做零 token 校验。
+- **注入**：agent 节点头 `skills: [name]` 由调度器在 `start()` 里**一次全解完**，解析成 `SkillRef{name, sha256, root}`（`root` 是解析时定下的绝对目录，执行器不必自己拼路径；`sha256` 就是 lock 里这一版）。没装、停用、隔离、lock 状态不良 → `skill-not-found`；目录不在、缺 `skill.json`、哈希不符 → `skill-drift`。都在起会话、写 `run-start` 之前，失败不烧 token。执行器把各 skill 的 `root` 写进节点自己的 `opencode.json` 的 `skills: ["<abs>", …]`（数组形式；对象 `{paths}` 形式已 deprecated），并把 `skills` 加进 `AcpExecutor.capabilities()`。skill 目录只读，节点改不了。用 `opencode debug skill` 做零 token 校验。
 - **lint**：`skills` 只允许出现在 `kind: agent`（`skill/not-agent`）；元素必须是名字形状（`skill/shape`）；重复（`skill/duplicate`）；声明了却让一个没有 `skills` 能力的执行器跑（`skill/capability`）。存在性与版本在运行期查（lint 不读 `data/`）。
-- 一次 run 的 skill 集合哈希（`skillSetSha`，排序后的 `name@sha256` 再哈希）写进 `run-start`，和 `graphSha` 并列；空集合写 `sha256:` + 空串哈希，不省字段，事后能复现用了哪一版。
+- 一次 run 的 skill 集合哈希（`skillSetSha`，排序去重后的 `name@sha256` 逐行再哈希）写进 `run-start`，和 `graphSha` 并列；空集合写空串的 sha256（`e3b0c442…`），不省字段，事后能复现用了哪一版。
 
 ### 3.9 agent 自装
 

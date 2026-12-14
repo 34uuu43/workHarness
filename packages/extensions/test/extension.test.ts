@@ -2,14 +2,15 @@ import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { treeHash } from '../src/hash.ts'
 import { install, list, remove } from '../src/install.ts'
 import { extensionRoot } from '../src/layout.ts'
-import { parseLock, readLock } from '../src/lock.ts'
+import { parseLock, readLock, writeLock } from '../src/lock.ts'
+import { resolveSkills } from '../src/resolve.ts'
 import { parseNpmSpec } from '../src/source.ts'
 
 let root: string
@@ -356,6 +357,80 @@ describe('skill', () => {
         install({ dataRoot: data, kind: 'skill', name: 'release-notes', path: source }),
       ),
     ).toBe('extension-bad-manifest')
+  })
+})
+
+describe('skill 解析', () => {
+  const installSkill = async (name: string): Promise<void> => {
+    const source = await skill(root, name)
+    await install({ dataRoot: data, kind: 'skill', name, path: source })
+  }
+
+  it('解析出绝对目录与 lock 的哈希', async () => {
+    await installSkill('release-notes')
+    const [ref] = await resolveSkills(data, ['release-notes'])
+    expect(ref?.name).toBe('release-notes')
+    expect(ref?.root).toBe(resolve(data, 'skills', 'release-notes'))
+    expect(ref?.sha256).toBe((await readLock(data, 'skill'))['release-notes']?.treeSha)
+  })
+
+  it('空集合直接空，不读盘', async () => {
+    expect(await resolveSkills(data, [])).toEqual([])
+  })
+
+  it('重复名只回一条', async () => {
+    await installSkill('release-notes')
+    expect(await resolveSkills(data, ['release-notes', 'release-notes'])).toHaveLength(1)
+  })
+
+  it('没装报 skill-not-found', async () => {
+    expect(await codeOf(() => resolveSkills(data, ['nope']))).toBe('skill-not-found')
+  })
+
+  it('停用报 skill-not-found', async () => {
+    await installSkill('release-notes')
+    const lock = await readLock(data, 'skill')
+    await writeLock(data, 'skill', {
+      ...lock,
+      'release-notes': { ...lock['release-notes']!, enabled: false },
+    })
+    expect(await codeOf(() => resolveSkills(data, ['release-notes']))).toBe('skill-not-found')
+  })
+
+  it('目录被删报 skill-drift', async () => {
+    await installSkill('release-notes')
+    await rm(join(data, 'skills', 'release-notes'), { recursive: true, force: true })
+    expect(await codeOf(() => resolveSkills(data, ['release-notes']))).toBe('skill-drift')
+  })
+
+  it('内容被改报 skill-drift', async () => {
+    await installSkill('release-notes')
+    await writeFile(join(data, 'skills', 'release-notes', 'SKILL.md'), '改了\n')
+    expect(await codeOf(() => resolveSkills(data, ['release-notes']))).toBe('skill-drift')
+  })
+
+  it('缺 skill.json 报 skill-drift', async () => {
+    await installSkill('release-notes')
+    const dir = join(data, 'skills', 'release-notes')
+    await rm(join(dir, 'skill.json'))
+    // 少一个文件哈希也对不上，先按新内容重钉，再只留缺清单这一条。
+    const tree = await treeHash(dir)
+    const lock = await readLock(data, 'skill')
+    await writeLock(data, 'skill', {
+      ...lock,
+      'release-notes': { ...lock['release-notes']!, treeSha: tree.sha256 },
+    })
+    expect(await codeOf(() => resolveSkills(data, ['release-notes']))).toBe('skill-drift')
+  })
+
+  it('好坏混着报，一次收全且优先说漂移', async () => {
+    await installSkill('release-notes')
+    const dir = join(data, 'skills', 'release-notes')
+    await rm(join(dir, 'SKILL.md'))
+    const error = await resolveSkills(data, ['nope', 'release-notes']).catch((e: unknown) => e)
+    expect((error as { code?: string }).code).toBe('skill-drift')
+    expect((error as Error).message).toContain('nope')
+    expect((error as Error).message).toContain('release-notes')
   })
 })
 

@@ -79,6 +79,8 @@
 | `nodes[].retry.backoff` | string | 是 | fixed / exp | contract/retry | 退避方式 |
 | `nodes[].executor` | string | 是 |  | edge/node | 执行器名（agent 节点必填） |
 | `nodes[].model` | model | 否 |  | model/shape | 这一跑用哪条连接与模型 `<连接名>/<模型>`（只许 agent 节点） |
+| `nodes[].skills` | array | 否 |  | skill/shape | 本节点要用的 skill 名（只许 agent 节点，见 ADR-0011 §3.8） |
+| `nodes[].skills[]` | slug | 否 |  | skill/shape | 安装名 |
 | `nodes[].requires` | array | 否 |  | 透传（能力表在 platform 里，lint 只当字符串透传） | 需要的平台能力 |
 | `nodes[].requires[]` | capability | 否 |  | 透传（能力名只有运行期比对，静态不判合法值） | 能力名 |
 | `nodes[].tool` | string | 是 |  | edge/node | 工具名（tool 节点必填） |

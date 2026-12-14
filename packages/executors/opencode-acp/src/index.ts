@@ -11,7 +11,7 @@ import {
   type RunEvent,
   type RunRequest,
 } from '@wh/contracts'
-import { fenceCapability, openFence, type Fence } from '@wh/sandbox'
+import { fenceCapability, openFence, readOnly, type Fence } from '@wh/sandbox'
 import { openBridge, type Bridge } from './bridge.ts'
 import { writeAgentConfig, type PermissionTier } from './config.ts'
 import { mcpServerEntry } from './mcp.ts'
@@ -56,7 +56,7 @@ export class AcpExecutor extends BaseExecutor {
   }
 
   capabilities(): readonly Capability[] {
-    return ['stream', 'tools', 'resume', 'cancel', 'sandbox']
+    return ['stream', 'tools', 'skills', 'resume', 'cancel', 'sandbox']
   }
 
   /**
@@ -108,10 +108,13 @@ export class AcpExecutor extends BaseExecutor {
     await mkdir(agentDir, { recursive: true })
 
     const model = req.model ?? this.options.model
+    // skill 目录只读：节点改不了已注入的那一版。改不动就算了，注入照样进行。
+    for (const skill of req.skills) await readOnly(skill.root).catch(() => undefined)
     const tier: PermissionTier = await writeAgentConfig(
       {
         dir: agentDir,
         model,
+        ...(req.skills.length === 0 ? {} : { skills: req.skills.map((skill) => skill.root) }),
         ...(this.options.providers === undefined ? {} : { providers: this.options.providers }),
       },
       req.depth,

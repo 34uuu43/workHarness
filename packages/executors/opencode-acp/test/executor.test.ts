@@ -3,7 +3,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { nodeId, runId, type RunEvent, type RunRequest, type ToolHost } from '@wh/contracts'
+import {
+  nodeId,
+  runId,
+  skillName,
+  type RunEvent,
+  type RunRequest,
+  type ToolHost,
+} from '@wh/contracts'
 import { openBridge } from '../src/bridge.ts'
 import { checkModel, tierFor } from '../src/config.ts'
 import { AcpExecutor } from '../src/index.ts'
@@ -133,6 +140,34 @@ describe('执行一轮', () => {
     expect(created.params.mcpServers[0]?.env.some((item) => item.name === 'WH_BRIDGE_URL')).toBe(
       true,
     )
+  })
+
+  it('skill 目录写进配置并锁只读', async () => {
+    const { root, node, work, inbox, out } = await workspace()
+    const skillDir = join(root, 'skills', 'release-notes')
+    await mkdir(skillDir, { recursive: true })
+    await writeFile(join(skillDir, 'SKILL.md'), '---\nname: release-notes\ndescription: x\n---\n')
+    const executor = new AcpExecutor(fake(root, 'ok'))
+
+    const events = await collect(executor, {
+      ...request({ work, inbox, out }),
+      skills: [{ name: skillName('release-notes'), sha256: 'a'.repeat(64), root: skillDir }],
+    })
+    expect(events.at(-1)).toMatchObject({ kind: 'done', stopReason: 'completed' })
+
+    const config = JSON.parse(await readFile(join(node, 'agent', 'opencode.json'), 'utf8')) as {
+      skills?: unknown
+    }
+    expect(config.skills).toEqual([skillDir])
+
+    // POSIX 上只读是空操作，只在 Windows 断言。
+    if (process.platform === 'win32') {
+      await expect(writeFile(join(skillDir, 'probe.md'), 'x')).rejects.toThrow()
+    }
+  })
+
+  it('能力表里有 skills', () => {
+    expect(new AcpExecutor(fake(tmpdir(), 'ok')).capabilities()).toContain('skills')
   })
 
   it('契约点名的工具挂到桥上，目录按会话快照钉住', async () => {

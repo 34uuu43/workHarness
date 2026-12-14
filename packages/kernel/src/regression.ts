@@ -10,7 +10,7 @@ import {
   type ProviderTable,
   type RunId,
 } from '@wh/contracts'
-import { toolHostFor, type ToolRegistry } from '@wh/extensions'
+import { resolveSkills, toolHostFor, type ToolRegistry } from '@wh/extensions'
 import { compileFile, graphDir, graphPath, parseRef, pinOf, versionsIn } from '@wh/graph'
 import {
   Cas,
@@ -204,6 +204,7 @@ export async function regression(options: RegressionOptions): Promise<Regression
     executor: options.executor(runGraph),
     frozen: (id) => packs.get(id),
     models,
+    skills: (node) => resolveSkills(dataRoot, node.skills ?? []),
     ...(options.tools === undefined ? {} : { tools: toolHostFor(options.tools) }),
   })
 

@@ -15,6 +15,8 @@ export type ExtensionCode =
   | 'bad-tool-name'
   | 'tool-conflict'
   | 'tool-not-found'
+  | 'skill-not-found'
+  | 'skill-drift'
   | 'plugin-disabled'
   | 'plugin-quarantined'
   | 'plugin-module'

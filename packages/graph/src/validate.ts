@@ -11,6 +11,7 @@ import { migration } from './rules/migration.ts'
 import { structure } from './rules/structure.ts'
 import { trigger } from './rules/trigger.ts'
 import { model } from './rules/model.ts'
+import { skill } from './rules/skill.ts'
 import { contract } from './rules/contract.ts'
 import { edges } from './rules/edges.ts'
 import { pack } from './rules/pack.ts'
@@ -25,6 +26,7 @@ const RULES = [
   structure,
   trigger,
   model,
+  skill,
   contract,
   edges,
   pack,

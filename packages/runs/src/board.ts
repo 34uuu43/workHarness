@@ -10,6 +10,8 @@ export type BoardEvent =
       readonly graph: GraphRef
       readonly title: string
       readonly graphSha?: string
+      /** 本 run 用到的 skill 集合哈希（排序后的 `name@sha256`）；空集也写。 */
+      readonly skillSetSha: string
     }
   | {
       readonly kind: 'node-requested'

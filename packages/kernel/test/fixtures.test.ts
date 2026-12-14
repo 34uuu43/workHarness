@@ -254,4 +254,19 @@ describe('fixtures check', () => {
     expect(result.checked).toBe(0)
     expect(result.findings).toEqual([])
   })
+
+  it('输入没写 as 也不会刚录完就判 stale', async () => {
+    const noAs = demo(1).replace('        as: note.md\n', '')
+    expect(noAs).not.toContain('as: note.md')
+    await make(noAs, '结论：完成')
+    await recordFixtures({
+      dataRoot: data,
+      graphsRoot: graphs,
+      runId: RUN,
+      nodes: ['root' as NodeId],
+      force: true,
+    })
+    const result = await checkFixtures(graphs, ['demo@1'])
+    expect(result.findings.some((f) => f.code === 'fixture-stale')).toBe(false)
+  })
 })

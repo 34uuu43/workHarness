@@ -1,6 +1,6 @@
 import type { Capability } from './capability.ts'
 import type { Budget } from './executor.ts'
-import type { GraphId, NodeId } from './ids.ts'
+import type { GraphId, NodeId, SkillName } from './ids.ts'
 import type { PackOrigin } from './packet.ts'
 
 /**
@@ -121,6 +121,8 @@ export interface Node {
   readonly requires?: readonly Capability[]
   /** tool 节点必填。 */
   readonly tool?: string
+  /** 本节点要用的 skill 名（只有 agent 节点能用，见 ADR-0011 §3.8）。 */
+  readonly skills?: readonly SkillName[]
 }
 
 export const RUN_FINISHED_MODES = ['success', 'failure', 'any'] as const
