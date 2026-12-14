@@ -168,17 +168,19 @@ export function dropTools(registry: ToolRegistry, plugin: string): number {
 export type ToolNodeView = Pick<Node, 'id' | 'kind' | 'tool' | 'contract'>
 
 /**
- * 给调度器的工具面工厂。agent 节点只有写了 `contract.tools` 才给面；
- * `tool` 节点给整张面 —— 它要按名字精确挑一个，缺了才好报 `tool-not-found`。
- * 一个插件都没装时给 `undefined`，`tool` 节点于是走旧的拼 summary 兜底。
+ * 给调度器的工具面工厂。`always` 是白名单之外常开的名字（宿主的 `wh_plugin` /
+ * `wh_skill`）：agent 节点永远带它们，`tool` 节点给整张面 —— 它要按名字精确挑一个。
+ * agent 面为空（没有常开名、也没写 `contract.tools`）时给 `undefined`，
+ * `tool` 节点于是走旧的拼 summary 兜底。
  */
 export function toolHostFor(
   registry: ToolRegistry,
+  always: readonly string[] = [],
 ): (node: ToolNodeView, paths: NodePaths, log: (line: string) => void) => ToolHost | undefined {
   return (node, paths, log) => {
-    if (registry.list().length === 0) return undefined
-    const allow = node.kind === 'tool' ? null : new Set(node.contract.tools ?? [])
+    const allow = node.kind === 'tool' ? null : new Set([...(node.contract.tools ?? []), ...always])
     if (allow !== null && allow.size === 0) return undefined
+    if (allow === null && registry.list().length === 0) return undefined
 
     const pick = (): ToolDescriptor[] =>
       registry.list().flatMap((name) => {

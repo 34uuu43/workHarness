@@ -22,6 +22,7 @@ export type ExtensionCode =
   | 'plugin-module'
   | 'plugin-load'
   | 'plugin-timeout'
+  | 'manage-args'
 
 export class ExtensionError extends Error {
   constructor(

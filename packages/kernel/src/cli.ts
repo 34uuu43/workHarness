@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { Command } from 'commander'
 import { stringify } from 'yaml'
-import { graphId, type NodeId, type RunId } from '@wh/contracts'
+import { graphId, pluginSetSha, type NodeId, type RunId } from '@wh/contracts'
 import { AcpExecutor } from '@wh/executor-acp'
 import {
   asArray,
@@ -433,6 +433,7 @@ program
             graphsRoot: root,
             ref,
             tools: kernel.ctx.tools,
+            pluginSetSha: pluginSetSha(kernel.host.pins()),
             ...(model === undefined || model === '' ? {} : { override: model }),
             table,
             ...(opts.jobs === undefined ? {} : { jobs: opts.jobs }),
@@ -500,7 +501,11 @@ program
     guard(async () => {
       const kernel = await boot({ dataRoot: dataRootOf(opts.data) })
       try {
-        const outcome = await runGraph(graphFile(graph), { ...opts, tools: kernel.ctx.tools })
+        const outcome = await runGraph(graphFile(graph), {
+          ...opts,
+          tools: kernel.ctx.tools,
+          pluginSetSha: pluginSetSha(kernel.host.pins()),
+        })
         if (!outcome.ok) process.exitCode = 1
       } finally {
         await kernel.dispose()
@@ -539,7 +544,11 @@ program
       try {
         const outcome = await runGraph(
           null,
-          { ...opts, tools: kernel.ctx.tools },
+          {
+            ...opts,
+            tools: kernel.ctx.tools,
+            pluginSetSha: pluginSetSha(kernel.host.pins()),
+          },
           {
             dataRoot,
             runId: old,
@@ -843,14 +852,30 @@ function extensionCommands(kind: ExtensionKind): void {
 
   group
     .command('remove <name>')
-    .description('删目录与 lock 条目')
+    .description('先卸活体再删目录与 lock 条目；有残留就标 residue')
     .option('--data <dir>', '数据根目录')
     .action((name: string, opts: { data?: string }) =>
       guard(async () => {
-        const result = await remove(dataRootOf(opts.data), kind, name)
-        console.log(`已移除 ${kind} ${result.name}@${result.version}`)
-        for (const note of result.notes) console.log(`注意：${note}`)
-        console.log('在途工具调用不等；目录已删只影响下一次调用。')
+        const dataRoot = dataRootOf(opts.data)
+        // skill 不执行代码、没有 fiber；插件起一次内核，卸载后才有东西可断言。
+        const kernel = kind === 'plugin' ? await boot({ dataRoot }) : undefined
+        try {
+          const result = await remove(
+            dataRoot,
+            kind,
+            name,
+            kernel === undefined ? {} : { detach: (target) => kernel.host.detach(target) },
+          )
+          console.log(
+            result.residue
+              ? `已移除 ${kind} ${result.name}@${result.version}；有残留，lock 条目改标 residue`
+              : `已移除 ${kind} ${result.name}@${result.version}；目录与 lock 条目都删了`,
+          )
+          for (const note of result.notes) console.log(`注意：${note}`)
+          console.log('在途工具调用不等；目录已删只影响下一次调用。')
+        } finally {
+          await kernel?.dispose()
+        }
       })(),
     )
 
@@ -865,7 +890,7 @@ function extensionCommands(kind: ExtensionKind): void {
           ...(opts.reset === true ? { reset: true } : {}),
         })
         console.log(`已启用 ${kind} ${result.name}${result.reset ? '（计数已清）' : ''}`)
-        console.log('下次装载生效；热加载在后续部件接上。')
+        console.log('daemon 常驻时热加载；单独跑的命令下次启动生效。')
       })(),
     )
 
@@ -877,7 +902,7 @@ function extensionCommands(kind: ExtensionKind): void {
       guard(async () => {
         const result = await setEnabled(dataRootOf(opts.data), kind, name, false)
         console.log(`已停用 ${kind} ${result.name}`)
-        console.log('下次装载生效；在途会话不受影响。')
+        console.log('daemon 常驻时热加载；在途会话不受影响。')
       })(),
     )
 }

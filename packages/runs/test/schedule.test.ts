@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   graphId,
   nodeId,
+  pluginSetSha,
   runId,
   skillName,
   skillSetSha,
@@ -115,6 +116,7 @@ async function harness(
   concurrency = 4,
   tools?: SchedulerOptions['tools'],
   skills?: SchedulerOptions['skills'],
+  pluginSetSha?: string,
 ): Promise<Harness> {
   const dataRoot = await workspace()
   const pool = new SessionPool(concurrency)
@@ -133,6 +135,7 @@ async function harness(
     executor,
     ...(tools === undefined ? {} : { tools }),
     ...(skills === undefined ? {} : { skills }),
+    ...(pluginSetSha === undefined ? {} : { pluginSetSha }),
   })
   return { scheduler, runtime, dataRoot }
 }
@@ -695,6 +698,57 @@ describe('宿主内节点', () => {
     )
   })
 
+  it('没有点又不是全名，就照旧拼 inbox，不报 tool-not-found', async () => {
+    const tools: SchedulerOptions['tools'] = () => ({
+      list: () => [{ name: 'echo.a', description: '回声', parameters: { type: 'object' } }],
+      call: async () => 'x',
+    })
+    const h = await harness(
+      graph([
+        node('root'),
+        node('publish', {
+          kind: 'tool',
+          tool: 'echo',
+          needs: [nodeId('root')],
+          inputs: [{ from: { kind: 'node', node: nodeId('root'), path: 'summary.md' } }],
+        }),
+      ]),
+      stub({ writes: { root: 'summary.md' } }),
+      4,
+      tools,
+    )
+
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('publish'))).toBe('succeeded')
+    const log = await readFile(join(h.dataRoot, 'runs', rid, 'nodes', 'publish', 'acp.log'), 'utf8')
+    expect(log).toContain('旧兜底')
+  })
+
+  it('常开名是全名，tool 节点也按名字派发', async () => {
+    const seen: string[] = []
+    const tools: SchedulerOptions['tools'] = () => ({
+      list: () => [{ name: 'wh_plugin', description: '装插件', parameters: { type: 'object' } }],
+      call: async (name) => {
+        seen.push(name)
+        return '已装载'
+      },
+    })
+    const h = await harness(
+      graph([node('publish', { kind: 'tool', tool: 'wh_plugin' })]),
+      stub(),
+      4,
+      tools,
+    )
+
+    await h.scheduler.start()
+    expect(seen).toEqual(['wh_plugin'])
+    const out = await readFile(
+      join(h.dataRoot, 'runs', rid, 'nodes', 'publish', 'out', 'summary.md'),
+      'utf8',
+    )
+    expect(out).toBe('已装载')
+  })
+
   it('工具抛错按其错误码收口', async () => {
     const tools: SchedulerOptions['tools'] = () => ({
       list: () => [{ name: 'echo.a', description: '回声', parameters: { type: 'object' } }],
@@ -972,6 +1026,32 @@ describe('skill', () => {
     await scheduler.start()
     const start = (await readBoard(dataRoot, rid)).find((item) => item.event.kind === 'run-start')
     expect(start?.event).toMatchObject({ skillSetSha: skillSetSha([one]) })
+  })
+
+  it('没接插件时 pluginSetSha 是空集哈希', async () => {
+    const { scheduler, dataRoot } = await harness(graph([line('root')]), stub())
+    await scheduler.start()
+    const start = (await readBoard(dataRoot, rid)).find((item) => item.event.kind === 'run-start')
+    expect(start?.event).toMatchObject({ pluginSetSha: pluginSetSha([]) })
+  })
+
+  it('装了插件就把集合哈希记进 run-start', async () => {
+    const pins = [
+      { name: 'echo', treeSha: 'a'.repeat(64) },
+      { name: 'blur', treeSha: 'b'.repeat(64) },
+    ]
+    const { scheduler, dataRoot } = await harness(
+      graph([line('root')]),
+      stub(),
+      4,
+      undefined,
+      undefined,
+      pluginSetSha(pins),
+    )
+    await scheduler.start()
+    const start = (await readBoard(dataRoot, rid)).find((item) => item.event.kind === 'run-start')
+    expect(start?.event).toMatchObject({ pluginSetSha: pluginSetSha(pins) })
+    expect(pluginSetSha(pins)).not.toBe(pluginSetSha([]))
   })
 })
 

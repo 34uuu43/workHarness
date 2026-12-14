@@ -27,8 +27,16 @@ const pack: ContextPack = {
 }
 
 describe('契约简报的工具小节', () => {
-  it('没声明工具就写明没有', () => {
-    expect(briefOf(node(), pack, budget)).toContain('## 工具\n\n无（只能用 shell 与本目录）')
+  it('没声明工具也列出两个常开自装工具', () => {
+    const brief = briefOf(node(), pack, budget)
+    expect(brief).toContain('- `wh_plugin` —')
+    expect(brief).toContain('- `wh_skill` —')
+    expect(brief).toContain('没有其它插件工具')
+  })
+
+  it('非 agent 节点不列常开工具', () => {
+    const join: Node = { ...node(), kind: 'join' }
+    expect(briefOf(join, pack, budget)).toContain('## 工具\n\n无（只能用 shell 与本目录）')
   })
 
   it('装上的工具带说明，没装上的如实标出来', () => {

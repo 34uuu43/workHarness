@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createInterface, type Interface } from 'node:readline/promises'
 import {
+  HOST_TOOLS,
   MAX_NODES,
   MAX_SESSIONS_PER_RUN,
   newRunId,
@@ -89,6 +90,8 @@ export interface RunOptions {
   readonly signal?: AbortSignal
   /** 插件工具注册表；缺省（回归、测试）就没有插件工具面。 */
   readonly tools?: ToolRegistry
+  /** 本 run 装载插件的集合哈希；kernel 从宿主取。 */
+  readonly pluginSetSha?: string
 }
 
 export interface RunContext {
@@ -226,7 +229,8 @@ export async function runGraph(
     }),
     models,
     skills: (node) => resolveSkills(dataRoot, node.skills ?? []),
-    ...(opts.tools === undefined ? {} : { tools: toolHostFor(opts.tools) }),
+    ...(opts.tools === undefined ? {} : { tools: toolHostFor(opts.tools, HOST_TOOLS) }),
+    ...(opts.pluginSetSha === undefined ? {} : { pluginSetSha: opts.pluginSetSha }),
   })
 
   console.log(`run ${runId}  ${graph.id}@${graph.version}  data=${dataRoot}`)

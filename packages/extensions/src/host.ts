@@ -1,11 +1,13 @@
 import type { Context, Fiber } from '@deepseek-ai/cordis'
+import { watch as watchFs, type FSWatcher } from 'node:fs'
+import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { ExtensionError, describeKind } from './errors.ts'
 import { treeHash } from './hash.ts'
-import { extensionRoot } from './layout.ts'
-import { readLock } from './lock.ts'
+import { extensionRoot, extensionsRoot, isTmpName } from './layout.ts'
+import { mutateLock, readLock, writeLock } from './lock.ts'
 import { readPluginManifest } from './manifest.ts'
 import { proxyContext } from './plugin-ctx.ts'
 import {
@@ -24,11 +26,15 @@ import { createWh } from './wh.ts'
 export const ACTIVATION_TIMEOUT_MS = 5_000
 /** 卸载宽限：超过就不再等这个 fiber，只记日志。 */
 export const DISPOSE_TIMEOUT_MS = 2_000
+/** 文件事件去抖：一次编辑常连着好几个事件，合并后再处理。 */
+export const WATCH_DEBOUNCE_MS = 300
 
 /** Cordis `FiberState` 是 `const enum`，这里按数值用，免得运行时取不到。 */
 const PENDING = 0
 const ACTIVE = 2
 const FAILED = 3
+/** `uid === null` 之后的状态；卸载断言要求落在这一档。 */
+const DISPOSED = 4
 
 export type PluginStatus =
   'active' | 'pending' | 'installed' | 'disabled' | 'quarantined' | 'drift' | 'residue'
@@ -63,6 +69,10 @@ export interface PluginHostOptions {
   readonly activationTimeoutMs?: number
   /** 卸载等多久算卡住；超时只记日志，不再等。 */
   readonly disposeTimeoutMs?: number
+  /** 盯 `data/plugins` 做热加载（daemon 常驻才开；`run` 只在启动时扫一遍）。 */
+  readonly watch?: boolean
+  /** 文件事件去抖，默认 300 ms；测试可改小。 */
+  readonly debounceMs?: number
 }
 
 interface Live {
@@ -102,8 +112,14 @@ export class PluginHost {
   readonly #now: () => number
   readonly #timeoutMs: number
   readonly #disposeMs: number
+  readonly #watch: boolean
+  readonly #debounceMs: number
   readonly #live = new Map<string, Live>()
   readonly #faulting = new Map<string, Promise<void>>()
+  readonly #watchers = new Map<string, FSWatcher>()
+  #rootWatcher: FSWatcher | undefined
+  #pending: ReturnType<typeof setTimeout> | undefined
+  #queue: Promise<void> = Promise.resolve()
   #disposed = false
 
   constructor(ctx: Context, options: PluginHostOptions) {
@@ -115,11 +131,13 @@ export class PluginHost {
     this.#now = options.now ?? (() => Date.now())
     this.#timeoutMs = options.activationTimeoutMs ?? ACTIVATION_TIMEOUT_MS
     this.#disposeMs = options.disposeTimeoutMs ?? DISPOSE_TIMEOUT_MS
+    this.#watch = options.watch === true
+    this.#debounceMs = options.debounceMs ?? WATCH_DEBOUNCE_MS
     // 工具抛出/超时由注册表回调；宿主是熔断的 owner，自己接上。
     options.tools.setFaultSink((fullName) => this.toolFault(fullName))
   }
 
-  /** 开机扫一遍 lock；逐个装，单个失败不挡别的，也不挡开机。 */
+  /** 开机扫一遍 lock；逐个装，单个失败不挡别的，也不挡开机。开热加载就在这里挂 watcher。 */
   async loadAll(): Promise<void> {
     const lock = await readLock(this.#dataRoot, 'plugin')
     const state = await readState(this.#dataRoot)
@@ -131,6 +149,7 @@ export class PluginHost {
         this.#logger.warn('插件 %s 跳过：%s', name, (error as Error).message)
       }
     }
+    if (this.#watch) await this.#startWatching()
   }
 
   /** 装一个插件；不给名字就扫一遍（同 `loadAll`）。状态不对就诚实抛出，不装。 */
@@ -273,6 +292,137 @@ export class PluginHost {
     }
   }
 
+  /**
+   * 挂 watcher：根目录盯 `lock.json` 与目录增删，每个安装目录再各挂一个非递归的
+   * （插件目录不放嵌套工程；递归在部分文件系统上退化成不触发）。
+   * 每次处理完都整套重建，安装时的 `rename` 换目录也能跟上。
+   */
+  async #startWatching(): Promise<void> {
+    if (this.#rootWatcher !== undefined || this.#disposed) return
+    const root = extensionsRoot(this.#dataRoot, 'plugin')
+    await mkdir(root, { recursive: true }).catch(() => undefined)
+    if (this.#disposed) return
+    try {
+      this.#rootWatcher = watchFs(root, () => this.#schedule())
+    } catch (error) {
+      this.#logger.warn('插件目录挂不上 watch，热加载退化：%s', (error as Error).message)
+      return
+    }
+    this.#rootWatcher.on('error', (error) => this.#logger.warn('watch 出错：%s', error.message))
+    void this.#syncWatchers()
+  }
+
+  /** 按 lock 里的名字重建各目录 watcher；`disabled`/`quarantined`/临时目录不盯。 */
+  #syncWatchers(): void {
+    for (const [name, watcher] of this.#watchers) {
+      watcher.close()
+      this.#watchers.delete(name)
+    }
+    if (this.#disposed) return
+    void readLock(this.#dataRoot, 'plugin').then(async (lock) => {
+      for (const name of Object.keys(lock)) {
+        if (this.#disposed || isTmpName(name)) continue
+        const dir = extensionRoot(this.#dataRoot, 'plugin', name)
+        if (
+          !(await stat(dir).then(
+            () => true,
+            () => false,
+          ))
+        )
+          continue
+        try {
+          const watcher = watchFs(dir, () => this.#schedule())
+          watcher.on('error', () => watcher.close())
+          this.#watchers.set(name, watcher)
+        } catch {
+          // 目录可能正好被卸掉，下一轮再挂。
+        }
+      }
+    })
+  }
+
+  #schedule(): void {
+    if (this.#disposed) return
+    if (this.#pending !== undefined) clearTimeout(this.#pending)
+    this.#pending = setTimeout(() => {
+      this.#pending = undefined
+      this.#enqueue(() => this.#reconcile())
+    }, this.#debounceMs)
+    this.#pending.unref?.()
+  }
+
+  #enqueue(task: () => Promise<void>): Promise<void> {
+    const next = this.#queue.then(task)
+    this.#queue = next.catch((error: unknown) => {
+      this.#logger.warn('热加载一轮失败：%s', (error as Error).message)
+    })
+    return this.#queue
+  }
+
+  /** 等去抖与在途的一轮都跑完；再补跑一轮，测试里就是确定的。 */
+  async settled(): Promise<void> {
+    if (this.#pending !== undefined) {
+      clearTimeout(this.#pending)
+      this.#pending = undefined
+    }
+    await this.#enqueue(() => this.#reconcile())
+  }
+
+  /**
+   * 一轮对账：lock 与目录哈希都重读，增→装、删→卸、哈希变→卸后重钉。
+   * 休眠态（停用、隔离、目录不在）只卸不装。单个失败不挡别人。
+   */
+  async #reconcile(): Promise<void> {
+    if (this.#disposed) return
+    const lock = await readLock(this.#dataRoot, 'plugin')
+    const state = await readState(this.#dataRoot)
+    const names = [...new Set([...Object.keys(lock), ...this.#live.keys()])].sort()
+
+    for (const name of names) {
+      const entry = lock[name]
+      if (entry === undefined) {
+        if (this.#live.has(name)) await this.#unload(name)
+        continue
+      }
+      const off = this.#allow.size > 0 && !this.#allow.has(name)
+      if (off || !entry.enabled || quarantinedAt(state, name) !== undefined) {
+        if (this.#live.has(name)) await this.#unload(name)
+        continue
+      }
+      const dir = extensionRoot(this.#dataRoot, 'plugin', name)
+      const hash = await treeHash(dir).catch(() => undefined)
+      if (hash === undefined) {
+        if (this.#live.has(name)) await this.#unload(name)
+        continue
+      }
+      if (hash.sha256 !== entry.treeSha) {
+        if (this.#live.has(name)) await this.#unload(name)
+        await mutateLock(this.#dataRoot, 'plugin', async (fresh) => {
+          const current = fresh[name]
+          if (current === undefined || current.treeSha !== entry.treeSha) return
+          fresh[name] = { ...current, treeSha: hash.sha256 }
+          await writeLock(this.#dataRoot, 'plugin', fresh)
+        })
+        this.#logger.info(
+          '插件 %s 目录变了，重钉 %s → %s 后重装',
+          name,
+          entry.treeSha.slice(0, 12),
+          hash.sha256.slice(0, 12),
+        )
+        await this.load(name).catch((error: unknown) =>
+          this.#logger.warn('插件 %s 重钉后装载失败：%s', name, (error as Error).message),
+        )
+        continue
+      }
+      if (!this.#live.has(name)) {
+        await this.load(name, { lock: { [name]: entry }, state }).catch((error: unknown) =>
+          this.#logger.warn('插件 %s 热加载失败：%s', name, (error as Error).message),
+        )
+      }
+    }
+    this.#syncWatchers()
+  }
+
   async #onStatus(name: string, fiber: Fiber): Promise<void> {
     const live = this.#live.get(name)
     if (live === undefined) return
@@ -363,12 +513,17 @@ export class PluginHost {
 
   /** 卸一个：先收工具与监听，再 dispose fiber。卡住的卸载只等 `disposeTimeoutMs`。 */
   async unload(name: string): Promise<void> {
+    await this.#unload(name)
+  }
+
+  /** 返回是否超时放手；给残留断言用。 */
+  async #unload(name: string): Promise<boolean> {
     const live = this.#live.get(name)
-    if (live === undefined) return
+    if (live === undefined) return false
     this.#live.delete(name)
     live.offStatus()
     dropTools(this.#tools, name)
-    if (live.fiber.uid === null) return
+    if (live.fiber.uid === null) return false
 
     let timer: ReturnType<typeof setTimeout> | undefined
     const slow = new Promise<'slow'>((resolve) => {
@@ -378,10 +533,57 @@ export class PluginHost {
       const outcome = await Promise.race([live.fiber.dispose().then(() => 'done' as const), slow])
       if (outcome === 'slow') {
         this.#logger.warn('插件 %s 卸载超过 %dms 未完成，先放手', name, this.#disposeMs)
+        return true
       }
+      return false
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  /**
+   * 卸载并断言没有残留：fiber 状态、effect、注册表、别人的监听。
+   * 返回非空就是残留说明；调用方据此把 lock 条目改标 `residue`。
+   */
+  async detach(name: string): Promise<readonly string[]> {
+    const live = this.#live.get(name)
+    if (live === undefined) return []
+    const residue: string[] = []
+    if (await this.#unload(name)) residue.push(`fiber 在 ${this.#disposeMs}ms 内没卸完`)
+    if (live.fiber.uid !== null) residue.push(`fiber 引用未释放（uid=${live.fiber.uid}）`)
+    if (live.fiber.state !== DISPOSED)
+      residue.push(`fiber 状态是 ${live.fiber.state}，不是 DISPOSED`)
+    const effects = live.fiber.getEffects()
+    if (effects.length > 0) {
+      residue.push(
+        `fiber 仍挂着 ${effects.length} 项 effect：${effects.map((item) => item.label).join(', ')}`,
+      )
+    }
+    const tools = this.#tools.namesOf(name)
+    if (tools.length > 0) residue.push(`工具面仍有：${tools.join(', ')}`)
+    const hooks = this.#hooksOf(live.fiber)
+    if (hooks.length > 0) residue.push(`监听仍在：${hooks.join(', ')}`)
+    return residue
+  }
+
+  /** 还有哪些事件上挂着这个 fiber 的监听（`internal/plugin` 是广播，不算）。 */
+  #hooksOf(fiber: Fiber): string[] {
+    const events = this.#ctx.events as unknown as {
+      readonly _hooks?: Record<string, readonly { readonly ctx?: Context }[]>
+    }
+    const out: string[] = []
+    for (const [name, hooks] of Object.entries(events._hooks ?? {})) {
+      if (name === 'internal/plugin') continue
+      if ((hooks ?? []).some((hook) => hook.ctx?.fiber === fiber)) out.push(name)
+    }
+    return out.sort()
+  }
+
+  /** 当前活着的插件及其锁定哈希；kernel 写 `pluginSetSha` 用。 */
+  pins(): { readonly name: string; readonly treeSha: string }[] {
+    return [...this.#live.keys()]
+      .sort()
+      .map((name) => ({ name, treeSha: this.#live.get(name)!.entry.treeSha }))
   }
 
   /** 内存里的活状态；没有就是没装/没起。 */
@@ -409,6 +611,13 @@ export class PluginHost {
 
   async dispose(): Promise<void> {
     this.#disposed = true
+    if (this.#pending !== undefined) clearTimeout(this.#pending)
+    this.#pending = undefined
+    this.#rootWatcher?.close()
+    this.#rootWatcher = undefined
+    for (const watcher of this.#watchers.values()) watcher.close()
+    this.#watchers.clear()
+    await this.#queue
     this.#tools.setFaultSink(() => undefined)
     for (const name of [...this.#live.keys()]) await this.unload(name)
   }

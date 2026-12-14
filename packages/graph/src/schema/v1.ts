@@ -384,7 +384,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
             ),
             arr(
               'tools',
-              '工具白名单，空数组 = 无工具',
+              '工具白名单；空数组 = 没有插件工具（自装工具常开）',
               'contract/required',
               f({ name: 'tools[]', kind: 'slug', owner: 'contract/required', doc: '工具名' }),
             ),

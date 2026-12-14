@@ -1,8 +1,10 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pluginSetSha } from '@wh/contracts'
 import { install } from '@wh/extensions'
 import { detect } from '@wh/platform'
+import { readBoard } from '@wh/runs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { boot } from '../src/app.ts'
@@ -58,7 +60,7 @@ describe('开机装载插件', () => {
     const kernel = await boot({ info: detect('win32', 'x64'), dataRoot: data })
     expect(kernel.host.status('echo')?.status).toBe('active')
     const tools = kernel.ctx.tools
-    expect(tools.list()).toEqual(['echo.echo'])
+    expect(tools.list()).toEqual(['echo.echo', 'wh_plugin', 'wh_skill'])
     await kernel.dispose()
     expect(tools.list()).toEqual([])
   })
@@ -80,7 +82,7 @@ describe('开机装载插件', () => {
       dataRoot: data,
       profile: { name: 'narrow', plugins: ['two'] },
     })
-    expect(kernel.ctx.tools.list()).toEqual([])
+    expect(kernel.ctx.tools.list()).toEqual(['wh_plugin', 'wh_skill'])
     expect(kernel.host.list().map((view) => [view.name, view.status])).toEqual([['two', 'active']])
     await kernel.dispose()
   })
@@ -133,6 +135,112 @@ nodes:
         'utf8',
       )
       expect(summary).toContain('回声 0 份')
+    } finally {
+      await kernel.dispose()
+    }
+  })
+
+  it('自装工具常开：开机就有，dispose 一起收走', async () => {
+    const kernel = await boot({ info: detect('win32', 'x64'), dataRoot: data })
+    const tools = kernel.ctx.tools
+    expect(tools.list()).toEqual(['wh_plugin', 'wh_skill'])
+    await kernel.dispose()
+    expect(tools.list()).toEqual([])
+  })
+
+  it('node-running 的工具面带常开工具，回放看得出当时手上有自装口子', async () => {
+    await plugin(
+      'echo',
+      `export default (ctx) => {
+        ctx.tools.register({ name: 'echo', description: 'x', parameters: { type: 'object' }, run: async () => 'ok' })
+      }
+`,
+    )
+    const kernel = await boot({ info: detect('win32', 'x64'), dataRoot: data })
+    const file = join(root, 'one-shot.yaml')
+    await writeFile(
+      file,
+      `id: one-shot
+version: 1
+schemaVersion: 1
+title: 一个工具节点
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 5000, diskBytes: 100000 }
+nodes:
+  - id: publish
+    kind: tool
+    tool: echo.echo
+    contract:
+      objective: 回声
+      format: markdown
+      boundaries: [别编]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+`,
+      'utf8',
+    )
+
+    try {
+      const outcome = await runGraph(file, { data, yes: true, tools: kernel.ctx.tools })
+      const lines = await readBoard(data, outcome.runId)
+      const running = lines.find((item) => item.event.kind === 'node-running')
+      expect(running?.event).toMatchObject({ tools: ['echo.echo', 'wh_plugin', 'wh_skill'] })
+    } finally {
+      await kernel.dispose()
+    }
+  })
+
+  it('run-start 记下本 run 的插件集合哈希', async () => {
+    await plugin(
+      'echo',
+      `export default (ctx) => {
+        ctx.tools.register({ name: 'echo', description: 'x', parameters: { type: 'object' }, run: async () => 'ok' })
+      }
+`,
+    )
+    const kernel = await boot({ info: detect('win32', 'x64'), dataRoot: data })
+    const pins = kernel.host.pins()
+    expect(pins.map((pin) => pin.name)).toEqual(['echo'])
+    const file = join(root, 'one-shot.yaml')
+    await writeFile(
+      file,
+      `id: one-shot
+version: 1
+schemaVersion: 1
+title: 一个工具节点
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 5000, diskBytes: 100000 }
+nodes:
+  - id: publish
+    kind: tool
+    tool: echo.echo
+    contract:
+      objective: 回声
+      format: markdown
+      boundaries: [别编]
+    outputs:
+      - path: summary.md
+        mediaType: text/markdown
+`,
+      'utf8',
+    )
+
+    try {
+      const outcome = await runGraph(file, {
+        data,
+        yes: true,
+        tools: kernel.ctx.tools,
+        pluginSetSha: pluginSetSha(pins),
+      })
+      const lines = await readBoard(data, outcome.runId)
+      const start = lines.find((item) => item.event.kind === 'run-start')
+      expect(start?.event).toMatchObject({ pluginSetSha: pluginSetSha(pins) })
+      expect(pluginSetSha(pins)).not.toBe(pluginSetSha([]))
     } finally {
       await kernel.dispose()
     }

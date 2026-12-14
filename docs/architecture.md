@@ -156,7 +156,7 @@ nodes:
 - `await` 默认 `true`（当场拿摘要）；显式 `false` 才并行，且要自己再 spawn 一个 join。
 - 硬闸分两类：**节点**（全 run 500、单父 8、深度 4）和**会话**（全 run 200、并发 4）。撞了返回错误码而不是崩。
 - 节点很便宜（一个目录 + 一次复制），会话才是钱（每会话开机费约 20k token）。只有 `agent` 节点占会话配额；`tool`/`join` 在宿主进程内跑，零 token、不受并发限制。
-- `join` 的语义是定死的：把 `inbox/` 里所有文件按名字排序，拼成 `## <文件名>\n\n<正文>` 一节节，前面加一行标题，整体落 `out/summary.md`。`tool` 节点在装了插件时按 `tool:` 的 `<plugin>.<tool>` 精确派发，`args` 是 `{ inputs: [<inbox 里已物化的绝对路径>…] }`，工具返回文本就是 summary；找不到工具记 `tool-not-found`（不可重试）。只有"名字里没有 `.` 且一个插件都没装"才退回 `join` 那套拼接，并在 `acp.log` 说明。别的输出路径不会被生成，声明了就会在收产物时失败。摘要超过节点声明的 `maxBytes` 时按 UTF-8 边界截断、末尾留一行"已截断"——宿主没有模型可蒸馏，截断比报错有用。assert 闸门照查，取消只在启动前判（跑起来之后判不到中途）。
+- `join` 的语义是定死的：把 `inbox/` 里所有文件按名字排序，拼成 `## <文件名>\n\n<正文>` 一节节，前面加一行标题，整体落 `out/summary.md`。`tool` 节点在工具面上按 `tool:` 的全名（插件工具 `<plugin>.<tool>`、宿主工具 `wh_plugin`/`wh_skill`）精确派发，`args` 是 `{ inputs: [<inbox 里已物化的绝对路径>…] }`，工具返回文本就是 summary；带 `.` 又找不到记 `tool-not-found`（不可重试）。名字里没有 `.` 又不是注册表里的全名，就退回 `join` 那套拼接，并在 `acp.log` 说明——旧图里的 `tool: echo` 不会因为常开工具而崩。别的输出路径不会被生成，声明了就会在收产物时失败。摘要超过节点声明的 `maxBytes` 时按 UTF-8 边界截断、末尾留一行"已截断"——宿主没有模型可蒸馏，截断比报错有用。assert 闸门照查，取消只在启动前判（跑起来之后判不到中途）。
 - 回放绑 spawn 日志（`node-requested` / `node-spawned`），入参哈希不一致即 `replay-diverged`。
 
 细则见 ADR-0006。lint 对动态图的保护力下降，这是明码标价的代价。
@@ -239,7 +239,8 @@ interface Executor {
 
 - 供应链：`--frozen-lockfile`、osv 扫描、skill/plugin 目录哈希 + lock、禁 `latest`；**不做签名**，registry 被投毒挡不住。
 - 插件拿独立子 ctx 与独立 label，副作用挂 fiber，`dispose` 一次收；10 分钟 3 次故障熔断，卸载有残留就报 `residue`。
-- 审计：pack 哈希（`pack.json`）与执行器名（board `node-running`）已在；M4 起 `run-start` 记插件集/skill 集哈希、`node-running` 记本节点工具面（ADR-0011 §3.10）；预算用量仍只在调度器内存里。
+- 审计：pack 哈希（`pack.json`）与执行器名（board `node-running`）已在；`run-start` 记插件集/skill 集哈希（`pluginSetSha` / `skillSetSha`）、`node-running` 记本节点工具面（ADR-0011 §3.10）；预算用量仍只在调度器内存里。
+- 自装工具 `wh_plugin` / `wh_skill` 白名单之外常开：任何 agent 节点都能装代码、卸扩展；权限仍是声明，不为它们单独设闸。
 - 密钥走 keychain/环境注入，不落 board；board 文本正则脱敏。
 - 节点只能碰到被授权的 `inbox`、自己的 `work`/`out`；I2 之后 `inbox` 与别人的 `out` 写不进，`cas/`、`nodes/` 也塞不进东西。**读**仍不设防：bash 能读兄弟、能出网，这是已知洞。
 

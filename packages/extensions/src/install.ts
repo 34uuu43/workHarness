@@ -202,15 +202,28 @@ export async function list(dataRoot: string, kind: ExtensionKind): Promise<Insta
 export interface RemoveResult {
   readonly name: string
   readonly version: string
-  /** 残留说明；没有就是空数组。清单与目录都在这一步清掉。 */
+  /** 残留说明；没有就是空数组。目录已删；有残留时 lock 条目改标 `residue` 留着。 */
   readonly notes: readonly string[]
+  readonly residue: boolean
 }
 
-/** 卸载：删目录、删 lock 条目。残留断言（fiber/工具面）在宿主接上后补。 */
+export interface RemoveOptions {
+  /**
+   * 先卸内存里的活体并返回残留断言结果（宿主给；CLI 无宿主时不给）。
+   * 返回非空即按 `residue` 处理：条目留在 lock 里，让人看得见。
+   */
+  readonly detach?: (name: string) => Promise<readonly string[]>
+}
+
+/**
+ * 卸载：先摘活体（有 `detach` 时），删目录，再落 lock。
+ * 断言干净就删条目；有任何残留就把条目改标 `residue` 留着。
+ */
 export async function remove(
   dataRoot: string,
   kind: ExtensionKind,
   name: string,
+  options: RemoveOptions = {},
 ): Promise<RemoveResult> {
   const target = extensionRoot(dataRoot, kind, name)
   return mutateLock(dataRoot, kind, async (lock) => {
@@ -219,14 +232,16 @@ export async function remove(
       throw new ExtensionError('extension-missing', `没有装${describeKind(kind)} \`${name}\``)
     }
     const notes: string[] = []
+    if (options.detach !== undefined) notes.push(...(await options.detach(name)))
     if (!(await exists(target))) notes.push('目录已不在（按 residue 处理）')
     // skill 目录在注入时被设成只读；先还继承再删，否则 Windows 上删不掉。
     if (kind === 'skill') await resetTree(target).catch(() => undefined)
     await rm(target, { recursive: true, force: true })
-    delete lock[name]
+    if (notes.length === 0) delete lock[name]
+    else lock[name] = { ...entry, state: 'residue' }
     await writeLock(dataRoot, kind, lock)
     if (kind === 'plugin') await forgetFaults(dataRoot, name)
-    return { name, version: entry.version, notes }
+    return { name, version: entry.version, notes, residue: notes.length > 0 }
   })
 }
 

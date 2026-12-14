@@ -1,5 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import { PluginHost, ToolRegistry } from '@wh/extensions'
+import { PluginHost, registerWhTools, ToolRegistry } from '@wh/extensions'
 import { detect, resolveHome } from '@wh/platform'
 import type { PlatformInfo } from '@wh/platform'
 import { DEFAULT_PROFILE, gateProfile, parseProfile } from './profile.ts'
@@ -17,6 +17,8 @@ export interface BootOptions {
   readonly info?: PlatformInfo
   /** 数据根；缺省走安装态数据目录。插件从 `<data>/plugins` 装。 */
   readonly dataRoot?: string
+  /** 盯安装根做热加载；只有 daemon 常驻时开。 */
+  readonly watch?: boolean
 }
 
 export interface KernelHandle {
@@ -39,14 +41,18 @@ export async function boot(options: BootOptions = {}): Promise<KernelHandle> {
   ctx.logger.info('kernel 启动：profile=%s platform=%s', profile.name, info.key)
   await ctx.plugin(ExecutorRegistry)
   await ctx.plugin(ToolRegistry)
+  const dataRoot = options.dataRoot ?? resolveHome().data
 
   // 已装插件逐个装载；失败只记故障，不带走整棵树。
   const host = new PluginHost(ctx, {
-    dataRoot: options.dataRoot ?? resolveHome().data,
+    dataRoot,
     tools: ctx.tools,
     logger: ctx.logger('plugins'),
     allow: profile.plugins,
+    ...(options.watch === true ? { watch: true } : {}),
   })
+  // 自装工具白名单之外常开：任何 agent 节点都能自己装/卸/列。
+  registerWhTools(ctx.tools, { dataRoot, host })
   ctx.effect(() => () => host.dispose())
 
   let loaded = 0

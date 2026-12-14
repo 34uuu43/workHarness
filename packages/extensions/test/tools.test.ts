@@ -113,4 +113,23 @@ describe('工具面工厂', () => {
     expect(seen).toEqual([paths, 'web'])
     expect(lines).toEqual(['打点'])
   })
+
+  it('常开名字在 agent 上永远出现，不进白名单也照给', () => {
+    registry.register('wh_plugin', 'wh', tool('plugin'), { timeoutMs: 5_000 })
+    registry.register('wh_skill', 'wh', tool('skill'), { timeoutMs: 5_000 })
+    expect(registry.list()).toEqual(['echo.a', 'echo.b', 'wh_plugin', 'wh_skill'])
+    // 常开名是真正的全名，不走 `<plugin>.<tool>` 拼装。
+    const host = toolHostFor(registry, ['wh_plugin', 'wh_skill'])(node(), paths, () => undefined)
+    expect(host?.list().map((item) => item.name)).toEqual(['wh_plugin', 'wh_skill'])
+  })
+
+  it('agent 写了白名单也照样带上常开名', () => {
+    registry.register('wh_plugin', 'wh', tool('plugin'), { timeoutMs: 5_000 })
+    const host = toolHostFor(registry, ['wh_plugin'])(
+      node({ contract: { objective: 'x', format: 'md', boundaries: [], tools: ['echo.b'] } }),
+      paths,
+      () => undefined,
+    )
+    expect(host?.list().map((item) => item.name)).toEqual(['echo.b', 'wh_plugin'])
+  })
 })
