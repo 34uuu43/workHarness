@@ -60,7 +60,7 @@ describe('开机装载插件', () => {
     const kernel = await boot({ info: detect('win32', 'x64'), dataRoot: data })
     expect(kernel.host.status('echo')?.status).toBe('active')
     const tools = kernel.ctx.tools
-    expect(tools.list()).toEqual(['echo.echo', 'wh_plugin', 'wh_skill'])
+    expect(tools.list()).toEqual(['echo.echo', 'publish.report', 'wh_plugin', 'wh_skill'])
     await kernel.dispose()
     expect(tools.list()).toEqual([])
   })
@@ -82,7 +82,7 @@ describe('开机装载插件', () => {
       dataRoot: data,
       profile: { name: 'narrow', plugins: ['two'] },
     })
-    expect(kernel.ctx.tools.list()).toEqual(['wh_plugin', 'wh_skill'])
+    expect(kernel.ctx.tools.list()).toEqual(['publish.report', 'wh_plugin', 'wh_skill'])
     expect(kernel.host.list().map((view) => [view.name, view.status])).toEqual([['two', 'active']])
     await kernel.dispose()
   })
@@ -143,7 +143,7 @@ nodes:
   it('自装工具常开：开机就有，dispose 一起收走', async () => {
     const kernel = await boot({ info: detect('win32', 'x64'), dataRoot: data })
     const tools = kernel.ctx.tools
-    expect(tools.list()).toEqual(['wh_plugin', 'wh_skill'])
+    expect(tools.list()).toEqual(['publish.report', 'wh_plugin', 'wh_skill'])
     await kernel.dispose()
     expect(tools.list()).toEqual([])
   })
@@ -187,7 +187,9 @@ nodes:
       const outcome = await runGraph(file, { data, yes: true, tools: kernel.ctx.tools })
       const lines = await readBoard(data, outcome.runId)
       const running = lines.find((item) => item.event.kind === 'node-running')
-      expect(running?.event).toMatchObject({ tools: ['echo.echo', 'wh_plugin', 'wh_skill'] })
+      expect(running?.event).toMatchObject({
+        tools: ['echo.echo', 'publish.report', 'wh_plugin', 'wh_skill'],
+      })
     } finally {
       await kernel.dispose()
     }
