@@ -37,7 +37,7 @@
 
 ## 3. 启动自检
 
-`run` / `resume` 起手断言 `cli`、`executor.opencode-acp`、`sandbox.job`、`sandbox.acl`、`sandbox.pwsh`；`board` / `trace` / `graph` 断言 `cli` + 三个 `sandbox.*`。`process.platform/arch` 不是 `win32-x64` → `unsupported-platform` 并列出支持项。
+`run` / `resume` / `daemon` / `regression` 起手断言 `cli`、`executor.opencode-acp`、`sandbox.job`、`sandbox.acl`、`sandbox.pwsh`；其余命令（`board` / `trace` / `graph` / `queue` / `plugin` / `skill` / `boot`…）只断言 `cli`。`win32-arm64` / `linux-*` 是暂缓平台：`cli` 面放行（只读 / 离线命令照常），起执行面的命令报"暂缓"；未知平台 → `unsupported-platform` 并列出支持项。
 
 `executor.dsh-native` 还没实现（M5），**不进断言**。
 
@@ -63,8 +63,8 @@
 ## 6. CI 出件
 
 - `verify`：`windows-latest` + `ubuntu-latest` 双跑测试（required check 不动）。ubuntu 腿只挡路径/大小写/行尾一类问题，**不代表该平台可交付**。
-- `package`：只在 `windows-latest` 上跑；PR 上只验脚本、不发布；tag `v*` 由 `release` job 校验 `SHA256SUMS` 并断言 tag 与 `package.json` 版本一致后发版。
-- 交接前先合并 `docs/build-parts.md` 第 40 件，把 `package` 的 matrix 收成单条；在它之前 CI 仍会多出 Linux 包，属已知过程态。
+- `package`：只在 `windows-latest` 上跑（workflow 里就是单腿，不是矩阵）；PR 上只验脚本、不发布；tag `v*` 由 `release` job 校验 `SHA256SUMS` 并断言 tag 与 `package.json` 版本一致后发版。
+- 产物只有 `zip` + `exe`（NSIS）+ `SHA256SUMS`；`install.sh` / `tar.gz` 跟着平台一起留在 §9 的设计里。
 
 ## 7. 验收（真机逐条，2026-12-11 已走通）
 
@@ -91,4 +91,4 @@ Windows 本机（`win32-x64`）：
 ## 9. 暂缓的平台（保留设计，不再当验收项）
 
 - linux-x64 / linux-arm64：`tar.gz` + `install.sh`、`~/.local/lib/workHarness`、systemd user unit。WSL 里曾经跑通装/升级/`doctor`/参考图，但 Linux 上没有 ACL（`inbox` 只读只剩权限位，以 root 跑会失真），`session/set_mode` 还会偶发 `mode not found`（执行器重试 3 次兜住，别删）。恢复顺序与条件见 ADR-0002 §6，先有真机再谈产物。
-- win32-arm64：只有 CI 交叉打包，从未真机安装，按「未验」对待；第 40 件会把交叉打包也停掉。
+- win32-arm64：只有交叉打包、从未真机安装，按「未验」对待；交叉打包现已停，恢复时照 ADR-0002 §6、先把打包参数抄回 `scripts/package.mjs`。

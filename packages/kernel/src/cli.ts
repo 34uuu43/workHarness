@@ -49,14 +49,18 @@ const program = new Command('harness').description('上下文包工作流执行�
 const sandboxFeatures = (): Feature[] =>
   process.platform === 'win32' ? ['sandbox.job', 'sandbox.acl', 'sandbox.pwsh'] : ['sandbox.bash']
 
+/** 起执行面的命令：真跑节点，必须过平台闸门。其余命令只断言 CLI 面（暂缓平台也能只读 / 离线）。 */
+const EXECUTING_COMMANDS: ReadonlySet<string> = new Set(['run', 'resume', 'daemon', 'regression'])
+
 program.hook('preAction', async (_program, action) => {
   const info = detect(process.platform, process.arch)
   const name = action.name()
   // doctor 自己会报告平台问题，不让它被这句拦在半路。
   if (name === 'doctor') return
-  const features: Feature[] = ['cli', ...sandboxFeatures()]
-  if (name === 'run' || name === 'resume') features.push('executor.opencode-acp')
-  assertSupported(info, features)
+  assertSupported(
+    info,
+    EXECUTING_COMMANDS.has(name) ? ['cli', ...sandboxFeatures(), 'executor.opencode-acp'] : ['cli'],
+  )
   const home = resolveHome()
   await seedGraphs(home, (line) => console.log(line))
 })

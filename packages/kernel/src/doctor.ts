@@ -26,10 +26,9 @@ export async function doctor(
     problems.push((error as Error).message)
   }
 
-  // dsh-native 还没实现（M5）；arm64 上矩阵是 needs-verify / no，先明确说关着。
-  if (info.key === 'linux-arm64' || info.key === 'win32-arm64') {
-    lines.push('dsh-native：关闭（arm64 未验，M5 再谈）')
-  }
+  // 暂缓平台在 report 里已经写明原因，且不算红：别让人以为装机坏了。
+  // dsh-native 还没实现（M5），任何平台都明确说关着。
+  lines.push('dsh-native：关闭（M5 才做，本期一律不可用）')
 
   try {
     const home = resolveHome()

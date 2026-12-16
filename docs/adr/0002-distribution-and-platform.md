@@ -33,7 +33,7 @@ linux-x64 / linux-arm64（仅 CLI，codex 形态）保留在设计里，但**不
 
 1. **分发单位是目录**：`app/` 只读、`data/` 可写，二者分离。升级只换 `app/`，`data/` 不动。
 2. **自带运行时**：随包携带 win32-x64 官方 Node 22 LTS 二进制，目标机零前置依赖。
-3. **唯一支持平台：`win32-x64`**。平台能力表按此收窄；其余组合启动即报 `unsupported-platform` 并列出 `win32-x64`，不静默降级。
+3. **唯一支持平台：`win32-x64`**。平台能力表按此收窄。其余组合（`win32-arm64` / `linux-*`）标暂缓：**只放行 `cli` 面**（只读 / 离线命令照常可用，源码态也能跑 `graph lint`），凡起执行面的命令（`run` / `resume` / `daemon` / `regression`）一律报错并说明暂缓，不静默降级；未知平台一律 `unsupported-platform`。
 4. **安装器**：NSIS（当前用户级安装，免管理员），提供开始菜单项、`harness` 进 PATH、卸载器保留 `data/` 选项。另出 zip 供解包直跑。
 5. **平台功能矩阵**（本期）：
 
@@ -49,14 +49,14 @@ linux-x64 / linux-arm64（仅 CLI，codex 形态）保留在设计里，但**不
    | NTFS ACL 写保护       | ✅                     | 无（bind ro 仅设计）         |
 
 6. **CI**：`verify` 仍跑 `windows-latest` + `ubuntu-latest` 双平台测试（既有 required check，不动规则集；ubuntu 腿只跑测试、不出件，用来挡路径与大小写类问题）；`package` matrix 只留 `windows-latest`，tag 触发，产物 `zip` + NSIS + `SHA256SUMS`。签名（Authenticode）后补。
-7. **不支持即报错**：启动时按 `process.platform/arch` 校验能力表，`win32-arm64`、`linux-*` 给明确提示，不回落到"也许能跑"。
+7. **不支持即报错**：按 `process.platform/arch` 校验能力表；暂缓平台只放行 `cli` 面，起执行面的命令一律给明确提示（暂缓），不回落到"也许能跑"。
 
 ## 5. 后果
 
 - 正面：只有一条线要验，装机、升级、卸载、沙箱、通知都能真机走完；零前置依赖可交付；插件可装；升级不动数据。
-- 负面：非 Windows 用户暂时没有产物（源码可跑）；`linux-*` 的 `install.sh`、`tar.gz`、CI 交叉打包会先闲置或撤掉；将来放开要重走一次真机验收。
+- 负面：非 Windows 用户暂时没有产物（源码可跑：只读 / 离线命令可用，`run` / `resume` / `daemon` / `regression` 拒）；`linux-*` 的 `install.sh`、`tar.gz`、CI 交叉打包会先闲置或撤掉；将来放开要重走一次真机验收。
 - 约束：`data/` 内的插件目录是**用户信任边界**，M4 的供应链校验必须在此落地。
-- 口径与代码的差距：`packages/platform/src/matrix.ts` 仍保留四个 key，`scripts/package.mjs` 仍能打 Linux；**收窄到 `win32-x64` 的代码改动单列一件（`docs/build-parts.md` 第 40 件），在它合并前不把三平台说成"已支持"。**
+- 落地：矩阵、`doctor`、`scripts/package.mjs`、`package` workflow 已按本条收窄（`build-parts.md` 第 40 件）。四个 key 留在矩阵里当设计值，只把 `win32-x64` 当支持项。
 
 ## 6. 复核触发条件（何时放回第二条线）
 
@@ -70,7 +70,8 @@ linux-x64 / linux-arm64（仅 CLI，codex 形态）保留在设计里，但**不
 
 ## 7. 决策记录
 
-| 日期       | 决策                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------- |
-| 2026-12-09 | 采纳方案 C：目录式应用 + 平台安装器；Windows 为主，Linux 仅 CLI。                        |
-| 2026-12-14 | 收紧为**只做 `win32-x64`**；其余平台降为暂缓，启动即报错；CI 出件只留 `windows-latest`。 |
+| 日期       | 决策                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| 2026-12-09 | 采纳方案 C：目录式应用 + 平台安装器；Windows 为主，Linux 仅 CLI。                               |
+| 2026-12-14 | 收紧为**只做 `win32-x64`**；其余平台降为暂缓，启动即报错；CI 出件只留 `windows-latest`。        |
+| 2026-12-16 | 暂缓平台只放行 `cli` 面（只读 / 离线命令照常），起执行面的命令才拒；ubuntu 测试腿据此保持可跑。 |
