@@ -136,7 +136,7 @@ const NODE_BUDGET_FIELDS: readonly FieldSpec[] = BUDGET_FIELDS.map((item) => ({
 
 export const TRIGGER_KINDS = ['manual', 'cron', 'at', 'watch', 'webhook', 'event'] as const
 export const NODE_KINDS = ['agent', 'tool', 'join'] as const
-export const ON_FAILURES = ['abort', 'keep-work', 'notify'] as const
+export const ON_FAILURES = ['abort', 'keep-work'] as const
 export const GATE_KINDS = ['human', 'assert'] as const
 export const FROM_KINDS = ['graph', 'node'] as const
 export const RETRY_BACKOFFS = ['fixed', 'exp'] as const
@@ -607,7 +607,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
     required: true,
     enum: ON_FAILURES,
     owner: 'structure/required',
-    doc: '失败策略',
+    doc: '失败策略：abort 是任一节点失败就掐整跑、keep-work 是只挡下游别的照跑',
   }),
   obj('budget', '图级预算', 'structure/required', BUDGET_FIELDS, { required: true }),
 ]

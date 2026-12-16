@@ -82,7 +82,7 @@
 | `nodes[].requires` | array | 否 |  | 透传（能力表在 platform 里，lint 只当字符串透传） | 需要的平台能力 |
 | `nodes[].requires[]` | capability | 否 |  | 透传（能力名只有运行期比对，静态不判合法值） | 能力名 |
 | `nodes[].tool` | string | 是 |  | edge/node | 工具名（tool 节点必填） |
-| `onFailure` | string | 是 | abort / keep-work / notify | structure/required | 失败策略 |
+| `onFailure` | string | 是 | abort / keep-work | structure/required | 失败策略：abort 是任一节点失败就掐整跑、keep-work 是只挡下游别的照跑 |
 | `budget` | object | 是 |  | structure/required | 图级预算 |
 | `budget.tokens` | positive-int | 否 |  | structure/budget | token 上限；一轮结束才拿到用量，只能事后判死 |
 | `budget.wallMs` | positive-int | 否 |  | structure/budget | 墙钟上限，到点硬 cancel |

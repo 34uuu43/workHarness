@@ -958,13 +958,12 @@ describe('skill', () => {
     })
   })
 
-  it('别的节点照常跑，失败的只挡下游', async () => {
+  it('keep-work：别的节点照常跑，失败的只挡下游', async () => {
     const { scheduler, dataRoot } = await harness(
-      graph([
-        line('root', ['a']),
-        line('other'),
-        { ...line('child', ['b']), needs: [nodeId('root')] },
-      ]),
+      graph(
+        [line('root', ['a']), line('other'), { ...line('child', ['b']), needs: [nodeId('root')] }],
+        { onFailure: 'keep-work' },
+      ),
       stub({ writes: { other: 'summary.md' } }),
       4,
       undefined,
@@ -1117,5 +1116,39 @@ describe('死锁兜底', () => {
     expect(
       events.filter((event) => event.kind === 'node-failed').map((event) => event.code),
     ).toEqual(['needs-stalled', 'needs-stalled'])
+  }, 20_000)
+})
+
+describe('onFailure', () => {
+  it('abort：任一节点失败就掐整跑，还没跑的节点不再放行', async () => {
+    const h = await harness(
+      graph([node('root'), node('a')], { onFailure: 'abort' }),
+      stub({ fail: ['root'], writes: { a: 'summary.md' } }),
+      1,
+    )
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('root'))).toBe('failed')
+    expect(h.scheduler.state(nodeId('a'))).toBe('blocked')
+    const events = await kinds(h.dataRoot)
+    expect(events.at(-1)).toEqual({ kind: 'run-end', status: 'failed' })
+    expect(
+      events.some((event) => event.kind === 'node-running' && event.node === nodeId('a')),
+    ).toBe(false)
+    expect(
+      events.find((event) => event.kind === 'node-failed' && event.node === nodeId('a')),
+    ).toMatchObject({ code: 'aborted' })
+  }, 20_000)
+
+  it('abort：正在跑的节点收 abort，记 cancelled 而不是等它跑完', async () => {
+    const h = await harness(
+      graph([node('boom'), node('slow')], { onFailure: 'abort' }),
+      stub({ fail: ['boom'], hang: ['slow'] }),
+      2,
+    )
+    await h.scheduler.start()
+    expect(h.scheduler.state(nodeId('boom'))).toBe('failed')
+    expect(h.scheduler.state(nodeId('slow'))).toBe('cancelled')
+    const events = await kinds(h.dataRoot)
+    expect(events.at(-1)).toEqual({ kind: 'run-end', status: 'failed' })
   }, 20_000)
 })
