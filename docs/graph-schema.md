@@ -25,7 +25,7 @@
 | `trigger.tz` | string | 否 |  | trigger/tz | cron 的时区，IANA 名；缺省本机时区 |
 | `concurrency` | object | 是 |  | structure/required | 并发策略 |
 | `concurrency.maxConcurrentSessions` | positive-int | 是 |  | structure/concurrency | 同时在跑的会话数，硬顶 16；只有 agent 节点占会话 |
-| `concurrency.sharedLevel` | string | 是 | serial / parallel | structure/concurrency | 同层 share 节点是否可并行 |
+| `concurrency.sharedLevel` | string | 是 | serial / parallel | structure/concurrency | 同层 share 节点是否可并行（share / 共享区还没实现：只校验取值，写了不生效） |
 | `inputs` | array | 否 |  | structure/input | 图级入参：run 启动时由人给 |
 | `inputs[]` | object | 否 |  | structure/input | 一条图入参 |
 | `inputs[].name` | slug | 是 |  | structure/input | 入参名 |
@@ -60,7 +60,7 @@
 | `nodes[].outputs[].mediaType` | string | 是 |  | contract/output | 媒体类型 |
 | `nodes[].outputs[].maxBytes` | positive-int | 否 |  | contract/output | 该产物字节上限 |
 | `nodes[].outputs[].required` | boolean | 否 |  | 透传（缺省即必需，运行期在 commit 里读这个字段） | 是否必需，缺省 true |
-| `nodes[].share` | string | 否 | level | edge/node | 加入本层共享区，只能写 level |
+| `nodes[].share` | string | 否 | level | edge/node | 加入本层共享区，只能写 level（共享区还没实现：写了不生效） |
 | `nodes[].needs` | array | 否 |  | structure/needs | 依赖；有 parent 时必须含 parent |
 | `nodes[].needs[]` | slug | 否 |  | structure/needs | 节点 id |
 | `nodes[].gate` | object | 否 |  | edge/node | 闸门 |
@@ -72,15 +72,15 @@
 | `nodes[].budget.tokens` | positive-int | 否 |  | contract/budget | token 上限；一轮结束才拿到用量，只能事后判死 |
 | `nodes[].budget.wallMs` | positive-int | 否 |  | contract/budget | 墙钟上限，到点硬 cancel |
 | `nodes[].budget.diskBytes` | positive-int | 否 |  | contract/budget | 磁盘上限；目前只在 lint 校验，运行期还没量 |
-| `nodes[].retry` | object | 否 |  | contract/retry | 失败重试 |
+| `nodes[].retry` | object | 否 |  | contract/retry | 失败重试（未接：调度器无 attempt，写了不生效） |
 | `nodes[].retry.max` | non-negative-int | 是 |  | contract/retry | 重试次数，0 表示不重试 |
 | `nodes[].retry.backoff` | string | 是 | fixed / exp | contract/retry | 退避方式 |
 | `nodes[].executor` | string | 是 |  | edge/node | 执行器名（agent 节点必填） |
 | `nodes[].model` | model | 否 |  | model/shape | 这一跑用哪条连接与模型 `<连接名>/<模型>`（只许 agent 节点） |
 | `nodes[].skills` | array | 否 |  | skill/shape | 本节点要用的 skill 名（只许 agent 节点，见 ADR-0011 §3.8） |
 | `nodes[].skills[]` | slug | 否 |  | skill/shape | 安装名 |
-| `nodes[].requires` | array | 否 |  | 透传（能力表在 platform 里，lint 只当字符串透传） | 需要的平台能力 |
-| `nodes[].requires[]` | capability | 否 |  | 透传（能力名只有运行期比对，静态不判合法值） | 能力名 |
+| `nodes[].requires` | array | 否 |  | 透传（还没接：只有名字被透传，没有任何读者） | 需要的平台能力 |
+| `nodes[].requires[]` | capability | 否 |  | 透传（还没接：运行期并不比对（类型是执行器 Capability，文档写的是平台能力，两个口径也没统一）；lint 只当字符串透传） | 能力名 |
 | `nodes[].tool` | string | 是 |  | edge/node | 工具名（tool 节点必填） |
 | `onFailure` | string | 是 | abort / keep-work | structure/required | 失败策略：abort 是任一节点失败就掐整跑、keep-work 是只挡下游别的照跑 |
 | `budget` | object | 是 |  | structure/required | 图级预算 |

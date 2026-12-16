@@ -171,6 +171,39 @@ nodes:
     ).toBe(true)
   })
 
+  it('没接的字段写了给 warn（retry / share / requires），不让它装作生效', () => {
+    const text = `id: dead
+version: 1
+schemaVersion: 1
+defaultModel: deep/m
+title: 空转字段
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 100000 }
+nodes:
+  - id: a
+    kind: agent
+    executor: opencode-acp
+    retry: { max: 1, backoff: fixed }
+    share: level
+    requires: [win32]
+    outputs: [{ path: summary.md, mediaType: text/markdown }]
+    contract: { objective: 写, format: markdown, boundaries: [别编] }
+`
+    const warnings = lint(text, '/tmp/unwired.yaml').findings.filter((f) => f.level === 'warn')
+    const codesHit = warnings.map((f) => f.code)
+    expect(codesHit).toEqual(
+      expect.arrayContaining(['retry-unwired', 'share-unwired', 'requires-unwired']),
+    )
+    // 形状校验照旧：retry 的错值还是 error
+    const bad = lint(
+      text.replace('retry: { max: 1, backoff: fixed }', 'retry: { max: -1, backoff: fixed }'),
+      '/tmp/unwired-bad.yaml',
+    ).findings
+    expect(bad.some((f) => f.code === 'bad-retry' && f.level === 'error')).toBe(true)
+  })
+
   it('包超限：报 too-many-bytes 并带估算 detail', () => {
     const { findings } = codes('over-pack.yaml')
     const hit = findings.find((f) => f.code === 'too-many-bytes')

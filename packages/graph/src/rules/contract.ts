@@ -217,6 +217,14 @@ function retryOf(ctx: Ctx, index: number, node: Record<string, unknown>): void {
       `retry.backoff 只能是 ${RETRY_BACKOFFS.join(' / ')}`,
     )
   }
+  // 形状照校验（将来接上时不用改图），但调度器没有 attempt / 重跑：给一条 warn，别让人以为它在起作用。
+  ctx.report(
+    'contract/retry',
+    'warn',
+    'retry-unwired',
+    ['nodes', index, 'retry'],
+    'retry 还没接：调度器没有 attempt，写了不生效',
+  )
 }
 
 export function contract(ctx: Ctx): void {

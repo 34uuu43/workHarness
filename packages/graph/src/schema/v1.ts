@@ -286,7 +286,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
         required: true,
         enum: SHARED_LEVELS,
         owner: 'structure/concurrency',
-        doc: '同层 share 节点是否可并行',
+        doc: '同层 share 节点是否可并行（share / 共享区还没实现：只校验取值，写了不生效）',
       }),
     ],
     { required: true },
@@ -491,7 +491,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
           kind: 'string',
           enum: SHARE_VALUES,
           owner: 'edge/node',
-          doc: '加入本层共享区，只能写 level',
+          doc: '加入本层共享区，只能写 level（共享区还没实现：写了不生效）',
         }),
         arr(
           'needs',
@@ -533,7 +533,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
           }),
         ]),
         obj('budget', '节点级预算，覆盖图级', 'contract/budget', NODE_BUDGET_FIELDS),
-        obj('retry', '失败重试', 'contract/retry', [
+        obj('retry', '失败重试（未接：调度器无 attempt，写了不生效）', 'contract/retry', [
           f({
             name: 'max',
             kind: 'non-negative-int',
@@ -584,10 +584,10 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
             name: 'requires[]',
             kind: 'capability',
             owner: 'passthrough',
-            why: '能力名只有运行期比对，静态不判合法值',
+            why: '还没接：运行期并不比对（类型是执行器 Capability，文档写的是平台能力，两个口径也没统一）；lint 只当字符串透传',
             doc: '能力名',
           }),
-          { why: '能力表在 platform 里，lint 只当字符串透传' },
+          { why: '还没接：只有名字被透传，没有任何读者' },
         ),
         f({
           name: 'tool',
