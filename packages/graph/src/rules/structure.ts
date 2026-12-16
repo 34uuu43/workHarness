@@ -317,6 +317,7 @@ function nodes(ctx: Ctx): void {
   orphanParents(ctx, list)
   depth(ctx, list)
   needs(ctx, raw, list)
+  needsAcyclic(ctx, raw, list)
 }
 
 /** 父链必须落在根节点上，且不能成环。 */
@@ -366,6 +367,56 @@ function depth(ctx: Ctx, list: Entry[]): void {
       )
     }
   }
+}
+
+/**
+ * needs 不能成环：环上的节点互相等，谁也不会被放行，调度器就永远等不到状态变化。
+ * 成环时从每个环的起点报一条（按节点集合去重），并指出路径，别让读者自己找。
+ */
+function needsAcyclic(ctx: Ctx, raw: unknown[], list: Entry[]): void {
+  const byId = new Map(list.map((e) => [e.id, e]))
+  const deps = new Map<string, string[]>()
+  for (const entry of list) {
+    const node = asRecord(raw[entry.index])
+    const declared = asArray(node?.['needs'])
+    deps.set(
+      entry.id,
+      declared.flatMap((need) => {
+        const name = asString(need)
+        return name !== undefined && byId.has(name) ? [name] : []
+      }),
+    )
+  }
+
+  const state = new Map<string, 'visiting' | 'done'>()
+  const path: string[] = []
+  const reported = new Set<string>()
+  const visit = (id: string): void => {
+    const mark = state.get(id)
+    if (mark === 'done') return
+    if (mark === 'visiting') {
+      const at = path.indexOf(id)
+      const ring = [...path.slice(at), id]
+      const key = [...new Set(ring)].sort().join('|')
+      if (reported.has(key)) return
+      reported.add(key)
+      ctx.report(
+        'structure/needs',
+        'error',
+        'needs-cycle',
+        ['nodes', byId.get(id)?.index ?? 0, 'needs'],
+        `needs 成环：${ring.join(' → ')}`,
+        '环上的节点互相等，永远放行不了；去掉一条边或拆节点',
+      )
+      return
+    }
+    state.set(id, 'visiting')
+    path.push(id)
+    for (const next of deps.get(id) ?? []) visit(next)
+    path.pop()
+    state.set(id, 'done')
+  }
+  for (const entry of list) visit(entry.id)
 }
 
 /** needs 必须含直系父节点：包只能从伸手可及的地方物化。 */

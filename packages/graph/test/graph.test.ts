@@ -111,6 +111,39 @@ describe('结构与契约规则各自拦得住', () => {
     expect(findings.map((f) => f.code)).toContain('cycle')
   })
 
+  it('needs 成环：报 needs-cycle，指出环上的节点（调度器不会再挂死）', () => {
+    const text = `id: cyc
+version: 1
+schemaVersion: 1
+defaultModel: deep/m
+title: needs 环
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 100000 }
+nodes:
+  - id: a
+    kind: agent
+    executor: opencode-acp
+    needs: [b]
+    outputs: [{ path: summary.md, mediaType: text/markdown }]
+    contract: { objective: 写, format: markdown, boundaries: [别编] }
+  - id: b
+    kind: agent
+    executor: opencode-acp
+    needs: [a]
+    outputs: [{ path: summary.md, mediaType: text/markdown }]
+    contract: { objective: 写, format: markdown, boundaries: [别编] }
+`
+    const findings = lint(text, '/tmp/needs-cycle.yaml').findings
+    const hit = findings.find((f) => f.code === 'needs-cycle')
+    expect(hit?.level).toBe('error')
+    expect(hit?.rule).toBe('structure/needs')
+    expect(hit?.message).toMatch(/needs 成环：a → b → a/)
+    // 无环图不该出现这个 code
+    expect(codes('valid.yaml').findings.some((f) => f.code === 'needs-cycle')).toBe(false)
+  })
+
   it('包超限：报 too-many-bytes 并带估算 detail', () => {
     const { findings } = codes('over-pack.yaml')
     const hit = findings.find((f) => f.code === 'too-many-bytes')
