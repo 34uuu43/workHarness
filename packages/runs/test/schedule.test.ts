@@ -21,8 +21,9 @@ import {
 } from '@wh/contracts'
 import { readOnly } from '@wh/sandbox'
 import { readBoard } from '../src/board.ts'
+import { Cas } from '../src/cas.ts'
 import { createSpawnRuntime, type SpawnRuntime } from '../src/host.ts'
-import { nodeDir } from '../src/layout.ts'
+import { casRoot, nodeDir } from '../src/layout.ts'
 import { SessionPool } from '../src/lease.ts'
 import { Scheduler, type SchedulerOptions } from '../src/schedule.ts'
 import { DEFAULT_SPAWN_LIMITS, type SpawnLimits } from '../src/spawn.ts'
@@ -1056,18 +1057,22 @@ describe('skill', () => {
 })
 
 describe('断点重来', () => {
-  /** 同一 dataRoot 再起一遍：强杀之后接管的样子。 */
-  const again = (dataRoot: string): Scheduler => {
+  /** 同一 dataRoot 再起一遍：强杀之后接管的样子。节点有输入 —— 重物化会真的再写一次 inbox。 */
+  const again = async (dataRoot: string): Promise<Scheduler> => {
+    const blob = await new Cas(casRoot(dataRoot)).put(Buffer.from('topic 正文\n'))
     const runtime = createSpawnRuntime({
       dataRoot,
       runId: rid,
       pool: new SessionPool(1),
       launch: async () => {},
     })
+    runtime.graphInput('topic', { sha256: blob.sha256, bytes: blob.size })
     return new Scheduler({
       dataRoot,
       runId: rid,
-      graph: graph([node('root')]),
+      graph: graph([
+        node('root', { inputs: [{ from: { kind: 'graph', name: 'topic' }, as: 'topic.md' }] }),
+      ]),
       runtime,
       executor: stub({ writes: { root: 'summary.md' } }),
     })
@@ -1075,16 +1080,20 @@ describe('断点重来', () => {
 
   it('inbox 还冻着也能再跑一遍：起手先 reset，收尾再上锁', async () => {
     const dataRoot = await workspace()
-    const first = again(dataRoot)
+    const first = await again(dataRoot)
     await first.start()
     expect(first.state(nodeId('root'))).toBe('succeeded')
 
     // 强杀的样子：收尾的 resetTree 没跑完，只读 ACL 还留在 inbox 上。
     await readOnly(join(nodeDir(dataRoot, rid, nodeId('root')), 'inbox'))
 
-    const second = again(dataRoot)
+    const second = await again(dataRoot)
     await second.start()
     expect(second.state(nodeId('root'))).toBe('succeeded')
+    // 真写进去了：第二次物化把 inbox 的字节重写了一遍（不是「没输入所以没写」的空跑）。
+    expect(
+      await readFile(join(nodeDir(dataRoot, rid, nodeId('root')), 'inbox', 'topic.md'), 'utf8'),
+    ).toBe('topic 正文\n')
   }, 20_000)
 })
 
