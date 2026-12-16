@@ -105,12 +105,14 @@ M4 约束：
 
 ## 平台收紧：只做 Windows（ADR-0002 §4，纯代码，先于下一次打包验收）
 
-口径已写进 ADR-0002 / `distribution.md` / `ci/README.md`；下面是把代码对齐，**不再扩大能力**。第 40 件合并前，文档里凡是"三平台"的说法都按过程态对待。
+口径已写进 ADR-0002 / `distribution.md` / `ci/README.md`；下面是把代码对齐，**不再扩大能力**。
 
-40. `packages/platform/src/matrix.ts` 只保留 `win32-x64` 为支持项：表里其余三个 key 留着但标 `deferred`，`assertSupported` 对它们抛 `unsupported-platform` 并列出 `win32-x64`；`supportedKeys()` 只回 `win32-x64`；`doctor` 对暂缓平台给一行原因而不是红；`scripts/package.mjs` 的 `PLATFORMS` 收成单条（Node 件与 `opencode-ai` 的 `--os/--cpu` 跟着写死）；`.github/workflows/ci.yml` 的 `package` matrix 收到 `windows-latest`；`docs/distribution.md` 与 `roadmap` 里"待第 40 件"的过程态括注一并摘掉。验收：win32-x64 上 `boot`/`doctor`/`run` 照常；单测伪造 `process.platform/arch` 得到 `unsupported-platform`；`node scripts/package.mjs --platform linux-x64` 报"不在支持矩阵"；PR 上只剩一个 `package (windows-latest)`。
+40. ~~`packages/platform/src/matrix.ts` 只保留 `win32-x64` 为支持项：表里其余三个 key 留着但标 `deferred`，`assertSupported` 对它们抛 `unsupported-platform` 并列出 `win32-x64`；`supportedKeys()` 只回 `win32-x64`；`doctor` 对暂缓平台给一行原因而不是红；`scripts/package.mjs` 的 `PLATFORMS` 收成单条（Node 件与 `opencode-ai` 的 `--os/--cpu` 跟着写死）；`.github/workflows/ci.yml` 的 `package` matrix 收到 `windows-latest`；`docs/distribution.md` 与 `roadmap` 里"待第 40 件"的过程态括注一并摘掉。验收：win32-x64 上 `boot`/`doctor`/`run` 照常；单测伪造 `process.platform/arch` 得到 `unsupported-platform`；`node scripts/package.mjs --platform linux-x64` 报"不在支持矩阵"；PR 上只剩一个 `package (windows-latest)`。~~（已完成；`requireKey`+`isDeferred`、`report` 对暂缓平台给原因与设计值不抛、`package.mjs` 单条 `PLATFORMS` + 暂缓名单、`package` job 单腿、`release` 去掉 `*.tar.gz`；过程态括注已摘）
 
 约束：
 
 - 不删 Linux 代码路径，只把它降为"暂缓"，将来恢复时增量补真机验收。
 - `verify` 双平台测试腿不动（required check 不动规则集）。
 - 不得在文档里把暂缓平台写成"可用"或"即将支持"。
+
+41. 暂缓平台仍可跑只读命令（补 40 的遗留：`assertSupported` 对暂缓平台一律抛，把 ubuntu 测试腿的 `graph lint` / `boot` 也打红）：`matrix.assertSupported` 对暂缓平台只放行 `cli`、其余能力抛 `UnsupportedFeatureError` 并说清「暂缓」；`cli.ts` 的 `preAction` 只对起执行面的命令（`run` / `resume` / `daemon` / `regression`）断言沙箱 + 执行器，其余命令只断言 `cli`。验收：单测伪造平台 —— `['cli']` 通过、`['sandbox.bash']` 抛；ubuntu 腿的 `graph lint` / `boot` 转绿。（2026-12-16，PR-1）

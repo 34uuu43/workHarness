@@ -159,7 +159,7 @@ pnpm harness skill remove <name>
 
 ## 状态
 
-M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M4（插件与 skill）在做：设计见 [ADR-0011](docs/adr/0011-plugins-and-skills.md)；安装、列表、卸载、目录哈希与 lock 已落 `packages/extensions`，宿主装载与工具面已接，真 dsh 包与真模型验收未签。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡。已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、运行期 `diskBytes` 计量、代码签名与自动更新通道。**平台口径：只做 Windows `win32-x64`**，其余平台暂缓、启动即报错（代码收窄见 `docs/build-parts.md` 第 40 件），见 ADR-0002 §4/§6。
+M0（骨架与契约）、M1（上下文包竖切）、M2（版本、迁移与回归）、M3（无人值守：触发源、持久队列、重试与总闸、崩溃接管、终态通知）已完成，单测与本地加速浸泡都过。M4（插件与 skill）在做：设计见 [ADR-0011](docs/adr/0011-plugins-and-skills.md)；安装、列表、卸载、目录哈希与 lock 已落 `packages/extensions`，宿主装载与工具面已接，真 dsh 包与真模型验收未签。M3 明写的未验：断电/文件系统损坏后的恢复、7 天跨天跨月浸泡。已知洞见 [docs/roadmap.md](docs/roadmap.md)。仍缺：`board` 按 spawner 归组的视图、运行期 `diskBytes` 计量、代码签名与自动更新通道。**平台口径：只做 Windows `win32-x64`**，其余平台暂缓、启动即报错，见 ADR-0002 §4/§6。
 
 执行器能力（会话级模型/权限/中断/恢复）已实测，结论见 [docs/spikes/0001-acp-capabilities.md](docs/spikes/0001-acp-capabilities.md)。
 

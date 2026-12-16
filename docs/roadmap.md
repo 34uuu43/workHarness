@@ -40,13 +40,13 @@
 
 ## M1.5 分发与平台（只做 Windows）
 
-方案与验收步骤见 `docs/distribution.md`。平台口径由 ADR-0002 §4 收紧：**唯一支持 `win32-x64`**，其余组合启动即报 `unsupported-platform`。
+方案与验收步骤见 `docs/distribution.md`。平台口径由 ADR-0002 §4 收紧：**唯一支持 `win32-x64`**，其余组合暂缓 —— 只放行 `cli` 面（只读 / 离线命令照常），起执行面的命令（`run` / `resume` / `daemon` / `regression`）报错。
 
 - [x] `app/` + `data/` 目录布局与启动器（ADR-0002）：`WH_HOME` 由启动器给，Windows `harness.cmd`；布局与体积（app 257 MB / zip 90 MB / 安装器 62 MB）见 `docs/distribution.md`
-- [x] 平台能力表与不支持即报错：`run`/`resume` 断言 `executor.opencode-acp` + `sandbox.job|acl|pwsh`，其它命令断言 `cli` + 三个 `sandbox.*`；`doctor` 不打拦截、只报告
+- [x] 平台能力表与不支持即报错：起执行面的命令（`run` / `resume` / `daemon` / `regression`）断言 `cli` + `executor.opencode-acp` + `sandbox.job|acl|pwsh`；其余命令只断言 `cli`（暂缓平台可跑只读 / 离线命令）；`doctor` 不打拦截、只报告
 - [x] win-x64 NSIS 安装器 + zip（安装器当前用户级，卸载默认保留 `data/`）
-- [ ] CI 出件收成单条（`package` 只跑 `windows-latest`）+ SHA256SUMS（tag `v*` 才发版，并校验 tag 与版本一致）；`verify` 保留双平台测试腿。口径已定，代码与 workflow 收窄见 `docs/build-parts.md` 第 40 件，**当前仍会打出 Linux 包**
-- **验收**：win32-x64 装一次能跑参考图；升级后 `data/` 完好；非 `win32-x64` 启动被拒且提示明确（**待第 40 件**，现在矩阵仍收 Linux 与 arm64）。<br>已走通：Windows 本机装/卸（PATH 增删、开始菜单、`data/` 保留）、zip 解包直跑、`doctor` 正常。<br>暂缓（不再当本期验收项）：linux-x64 / linux-arm64 / win32-arm64，恢复条件见 ADR-0002 §6。linux-x64 曾在 WSL 里跑通过，但没有 ACL、且撞到 `session/set_mode` 偶发 `mode not found`（已重试兜住），见 `docs/distribution.md` §9。
+- [x] CI 出件收成单条（`package` 只在 `windows-latest` 跑，不是矩阵）+ SHA256SUMS（tag `v*` 才发版，并校验 tag 与版本一致）；`verify` 保留双平台测试腿
+- **验收**：win32-x64 装一次能跑参考图；升级后 `data/` 完好；非 `win32-x64` 只读命令可用、起执行面的命令被拒且提示明确（暂缓报 `unsupported-feature`，单测伪造 `process.platform/arch` 覆盖，无真机）。<br>已走通：Windows 本机装/卸（PATH 增删、开始菜单、`data/` 保留）、zip 解包直跑、`doctor` 正常。<br>暂缓（不再当本期验收项）：linux-x64 / linux-arm64 / win32-arm64，恢复条件见 ADR-0002 §6。linux-x64 曾在 WSL 里跑通过，但没有 ACL、且撞到 `session/set_mode` 偶发 `mode not found`（已重试兜住），见 `docs/distribution.md` §9。
 
 ## M2 可升级性（本项目的灵魂）
 

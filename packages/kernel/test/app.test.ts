@@ -44,13 +44,19 @@ describe('kernel 装配', () => {
     await kernel.dispose()
   })
 
-  it('平台不满足时在建树前失败', async () => {
+  it('暂缓平台在建树前失败', async () => {
     await expect(
       boot({
         info: detect('linux', 'arm64'),
         profile: { name: 'x', requires: ['executor.dsh-native'], plugins: [] },
       }),
-    ).rejects.toThrow(/不可用/)
+    ).rejects.toThrow(/暂缓/)
+  })
+
+  it('暂缓平台默认 profile 只要求 cli，仍能建树（只读命令可用）', async () => {
+    const kernel = await boot({ info: detect('linux', 'x64') })
+    expect(kernel.profile.name).toBe(DEFAULT_PROFILE.name)
+    await kernel.dispose()
   })
 
   it('gateProfile 对 unsupported 平台报错', () => {

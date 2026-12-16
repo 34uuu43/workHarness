@@ -17,7 +17,10 @@ import { join, resolve } from 'node:path'
 const NODE_VERSION = '22.24.0'
 const OPENCODE_VERSION = '1.18.31'
 
-/** 只做这三条线；别的平台直接报错，不猜。 */
+/**
+ * 支持矩阵只有一条线：win32-x64（ADR-0002 §4）。
+ * 其余平台的打包参数留在 §9 设计记录里，恢复时要先补真机验收再放回来。
+ */
 const PLATFORMS = {
   'win32-x64': {
     nodeArtifact: `node-v${NODE_VERSION}-win-x64.zip`,
@@ -29,27 +32,10 @@ const PLATFORMS = {
     execMagic: 'MZ',
     launchers: ['harness.cmd'],
   },
-  'linux-x64': {
-    nodeArtifact: `node-v${NODE_VERSION}-linux-x64.tar.gz`,
-    nodeBinary: 'node-v%s-linux-x64/bin/node',
-    opencodeOs: 'linux',
-    opencodeCpu: 'x64',
-    opencodePackage: 'opencode-linux-x64',
-    opencodeBinary: 'bin/opencode',
-    execMagic: '\u007fELF',
-    launchers: ['harness'],
-  },
-  'linux-arm64': {
-    nodeArtifact: `node-v${NODE_VERSION}-linux-arm64.tar.gz`,
-    nodeBinary: 'node-v%s-linux-arm64/bin/node',
-    opencodeOs: 'linux',
-    opencodeCpu: 'arm64',
-    opencodePackage: 'opencode-linux-arm64',
-    opencodeBinary: 'bin/opencode',
-    execMagic: '\u007fELF',
-    launchers: ['harness'],
-  },
 }
+
+/** 认识的、但本期暂缓的组合；只用来把错误说清楚。 */
+const DEFERRED = ['win32-arm64', 'linux-x64', 'linux-arm64']
 
 const args = process.argv.slice(2)
 const flag = (name) => args.includes(`--${name}`)
@@ -61,7 +47,13 @@ const option = (name) => {
 const platform = option('platform')
 const spec = PLATFORMS[platform]
 if (spec === undefined) {
-  console.error(`--platform 必填，可选：${Object.keys(PLATFORMS).join(' / ')}`)
+  console.error(
+    platform === undefined
+      ? `--platform 必填，可选：${Object.keys(PLATFORMS).join(' / ')}`
+      : `${platform} 不在支持矩阵（只做 ${Object.keys(PLATFORMS).join(' / ')}，ADR-0002 §4）${
+          DEFERRED.includes(platform) ? '；该平台暂缓' : ''
+        }`,
+  )
   process.exit(1)
 }
 

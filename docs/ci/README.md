@@ -31,10 +31,10 @@ Upgrade to GitHub Pro or make this repository public to enable this feature.
 
 2026-12-14 起产品平台收窄为 `win32-x64`（ADR-0002 §4）：
 
-- `verify` 仍双平台跑测试。`verify (ubuntu-latest)` 只挡路径、大小写、行尾、Linux 分支一类问题，**不代表 ubuntu 是交付平台**，也正因为它不产出物，规则集不用改。
-- `package` 只跑 `windows-latest`（代码收窄见 `docs/build-parts.md` 第 40 件），只出 zip + NSIS + `SHA256SUMS`；tag `v*` 才发版。
+- `verify` 仍双平台跑测试。`verify (ubuntu-latest)` 只挡路径、大小写、行尾、Linux 分支一类问题，**不代表 ubuntu 是交付平台**，也正因为它不产出物，规则集不用改。（暂缓平台只放行 `cli` 面，`graph lint` / `boot` 冒烟在 ubuntu 腿照常跑；`run` / `resume` / `daemon` / `regression` 才拒。）
+- `package` 只跑 `windows-latest`（workflow 里是单腿，不是矩阵），只出 zip + NSIS + `SHA256SUMS`；tag `v*` 才发版。
 - 所以看到 ubuntu 腿全绿，不要推出"Linux 能用"；看到它红，先按测试腿处理，不要当成打包事故。
-- 合并 `docs/build-parts.md` 第 40 件（收窄 `package` matrix 与平台表）之前，CI 还多打 Linux 包，属已知过程态。
+- `scripts/package.mjs --platform <其它>` 直接报"不在支持矩阵"并说明暂缓，不猜。
 
 ## 自己被卡住时怎么松
 

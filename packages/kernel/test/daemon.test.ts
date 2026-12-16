@@ -152,7 +152,9 @@ afterEach(async () => {
   root = ''
 })
 
-describe('daemon', () => {
+// daemon 是「起执行面」的命令：暂缓平台（ADR-0002 §4）上 CLI 会直接拒（sandbox.bash 暂缓），
+// 这些用例真起 CLI 子进程，只能在唯一支持项 win32-x64 上跑。
+describe.skipIf(process.platform !== 'win32')('daemon', () => {
   it('空队列 --once 直接退出 0', async () => {
     root = await mkdtemp(join(tmpdir(), 'wh-daemon-'))
     const run = cli(join(root, 'data'), ['--once'])
