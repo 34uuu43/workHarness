@@ -230,6 +230,10 @@ export class Scheduler {
     // 宿主自己的写入走 `withWritableDir` 开短窗口；run 收尾再统一解封（归档要能读能改）。
     await mkdir(casRoot(dataRoot), { recursive: true })
     await mkdir(nodesRoot(dataRoot, runId), { recursive: true })
+    // 上一跑被强杀（或 resume 进跑过的 run）时，节点目录上还留着上一轮的 ACE：
+    // inbox / out 的只读 DENY 会让重物化写不进 inbox（EPERM）、重跑写不进产物。
+    // 起手先把整棵 run 复位（回到继承权限），下面再按本轮重新 seal / lock。
+    await resetTree(runDir(dataRoot, runId)).catch(() => {})
     await seal(casRoot(dataRoot))
     await seal(nodesRoot(dataRoot, runId))
     await runtime.board({
