@@ -2,6 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { PluginHost, registerWhTools, ToolRegistry } from '@wh/extensions'
 import { detect, resolveHome } from '@wh/platform'
 import type { PlatformInfo } from '@wh/platform'
+import { BUILTIN_TOOLS } from './builtin.ts'
 import { DEFAULT_PROFILE, gateProfile, parseProfile } from './profile.ts'
 import type { Profile } from './profile.ts'
 import { ExecutorRegistry } from './services/executors.ts'
@@ -41,6 +42,10 @@ export async function boot(options: BootOptions = {}): Promise<KernelHandle> {
   ctx.logger.info('kernel 启动：profile=%s platform=%s', profile.name, info.key)
   await ctx.plugin(ExecutorRegistry)
   await ctx.plugin(ToolRegistry)
+  // 宿主内置工具（不装插件也在）：publish.report 让 `graphs/_reference` 的快速开始能跑完。
+  for (const tool of BUILTIN_TOOLS) {
+    ctx.tools.register(tool.name, 'builtin', tool, { timeoutMs: 60_000 })
+  }
   const dataRoot = options.dataRoot ?? resolveHome().data
 
   // 已装插件逐个装载；失败只记故障，不带走整棵树。
