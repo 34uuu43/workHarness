@@ -212,6 +212,24 @@ function shape(ctx: Ctx, index: number, node: Record<string, unknown>, known: Kn
 
   if (node['share'] !== undefined && !SHARE_VALUES.includes(node['share'] as never)) {
     ctx.report('edge/node', 'error', 'bad-share', ['nodes', index, 'share'], 'share 只能是 level')
+  } else if (node['share'] !== undefined) {
+    ctx.report(
+      'edge/node',
+      'warn',
+      'share-unwired',
+      ['nodes', index, 'share'],
+      'share 还没接：共享区未实现，写了不生效',
+    )
+  }
+
+  if (node['requires'] !== undefined) {
+    ctx.report(
+      'edge/node',
+      'warn',
+      'requires-unwired',
+      ['nodes', index, 'requires'],
+      'requires 还没接：运行期不会比对任何能力，写了不生效',
+    )
   }
 
   const gate = asRecord(node['gate'])
