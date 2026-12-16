@@ -1087,3 +1087,26 @@ describe('断点重来', () => {
     expect(second.state(nodeId('root'))).toBe('succeeded')
   }, 20_000)
 })
+
+describe('死锁兜底', () => {
+  it('needs 成环时不会永远挂住：没跑成的落 blocked，run 收 failed', async () => {
+    const h = await harness(
+      graph([node('a', { needs: [nodeId('b')] }), node('b', { needs: [nodeId('a')] })]),
+      stub(),
+    )
+    let timerId: NodeJS.Timeout | undefined
+    const hung = new Promise<'hung'>((resolve) => {
+      timerId = setTimeout(() => resolve('hung'), 5000)
+    })
+    const outcome = await Promise.race([h.scheduler.start().then(() => 'settled' as const), hung])
+    if (timerId !== undefined) clearTimeout(timerId)
+    expect(outcome).toBe('settled')
+    expect(h.scheduler.state(nodeId('a'))).toBe('blocked')
+    expect(h.scheduler.state(nodeId('b'))).toBe('blocked')
+    const events = await kinds(h.dataRoot)
+    expect(events.at(-1)).toEqual({ kind: 'run-end', status: 'failed' })
+    expect(
+      events.filter((event) => event.kind === 'node-failed').map((event) => event.code),
+    ).toEqual(['needs-stalled', 'needs-stalled'])
+  }, 20_000)
+})

@@ -163,7 +163,7 @@ nodes:
 
 ### 2.6 调度器
 
-`runs/src/schedule.ts`。**一个 run 只有一个推进循环**，不递归重入：能跑的一次全放出去，然后等状态变化（`#notify`）再算下一轮；没有活着的节点就收尾。
+`runs/src/schedule.ts`。**一个 run 只有一个推进循环**，不递归重入：能跑的一次全放出去，然后等状态变化（`#notify`）再算下一轮；没有活着的节点就收尾。死锁兜底：没有在飞的、也没有等人工批准的节点，可放行的一个都没有却还有 `pending`/`ready` 时（如 `needs` 成环或依赖不可达），把剩下的收 `blocked`（`needs-stalled`）按 failed 收尾，不再等一个不会来的通知。
 
 - 放行只看 `needs` 全 `succeeded`；`spawnedBy` 不是依赖。
 - 会话配额在**放行时**同步记账：池满就让 agent 留在 `pending`，不先占坑再排队。静态 `agent` 节点在 `start()` 时先按节点数记进同一个全 run 计数（与 spawn 共用），所以调小 `maxSessions` 后 spawn 直接回 `session-limit-reached`，静态节点一多也不会让配额形同虚设。

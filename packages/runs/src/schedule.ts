@@ -333,9 +333,40 @@ export class Scheduler {
         this.#finish()
         return
       }
+      // 死锁兜底：没有在飞的、也没有等人工批准的节点，可放行的却一个都没放出去
+      // → 不会再有 #notify 来了。把还停在 pending / ready 的收成 blocked，别永远挂在 #idle() 上。
+      if (started === 0 && this.#inflight.size === 0 && this.#stalled()) {
+        await this.#settleStalled()
+        this.#finish()
+        return
+      }
       // 放出去的那一批里可能已经有人落定并调过 `#notify()`，别把叫醒信号漏掉。
       if (started > 0 && this.#version === mark) await Promise.resolve()
       if (this.#version === mark) await this.#idle()
+    }
+  }
+
+  /** 还有 pending / ready，却没有任何能再推进它的东西（在飞 / running / 等人工批准）。 */
+  #stalled(): boolean {
+    let waiting = false
+    let movable = false
+    for (const state of this.#states.values()) {
+      if (state === 'running' || state === 'awaiting-approval') waiting = true
+      if (state === 'pending' || state === 'ready') movable = true
+    }
+    return movable && !waiting
+  }
+
+  /** 死锁收尾：把还在 pending / ready 的节点按 blocked 落账（board 上能看到原因）。 */
+  async #settleStalled(): Promise<void> {
+    for (const [id, state] of [...this.#states.entries()]) {
+      if (state !== 'pending' && state !== 'ready') continue
+      this.#move(id, 'blocked')
+      await this.options.runtime.fail(id, {
+        state: 'blocked',
+        code: 'needs-stalled',
+        message: '没有可放行的节点，也不会再有状态变化（needs 成环或依赖不可达）',
+      })
     }
   }
 
