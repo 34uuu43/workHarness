@@ -85,7 +85,7 @@ export type Gate =
   | { readonly kind: 'human'; readonly summary: string }
   | { readonly kind: 'assert'; readonly command: string; readonly timeoutMs?: number }
 
-export type OnFailure = 'abort' | 'keep-work' | 'notify'
+export type OnFailure = 'abort' | 'keep-work'
 
 /** 图级入参：run 启动时由人提供，只能被节点当输入引用。 */
 export interface GraphInputSpec {

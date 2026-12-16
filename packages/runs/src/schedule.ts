@@ -134,7 +134,7 @@ export class Scheduler {
   #version = 0
   readonly #inflight = new Set<NodeId>()
   #done = false
-  #status = 'running'
+  #status: 'running' | 'cancelled' | 'aborted' = 'running'
 
   constructor(readonly options: SchedulerOptions) {}
 
@@ -281,22 +281,27 @@ export class Scheduler {
 
   /** 取消整 run：在跑的收 abort，没跑的直接掐掉。 */
   cancel(): void {
-    this.#status = 'cancelled'
+    this.#stopRun('cancelled', 'cancelled', 'run 已取消')
+  }
+
+  /**
+   * onFailure: abort —— 任一节点失败就掐掉整跑：没跑的收 blocked/cancelled，在跑的 abort。
+   * 与 cancel() 的差别只在最后判定：这里是 failed（确有节点失败），不是 cancelled。
+   */
+  #abortRun(): void {
+    if (this.#status !== 'running') return
+    this.#stopRun('aborted', 'aborted', 'onFailure=abort：已有一个节点失败，整跑中止')
+  }
+
+  #stopRun(status: 'cancelled' | 'aborted', code: string, message: string): void {
+    this.#status = status
     for (const [id, state] of this.#states) {
       if (state === 'pending') {
         this.#move(id, 'blocked')
-        void this.options.runtime.fail(id, {
-          state: 'blocked',
-          code: 'cancelled',
-          message: 'run 已取消',
-        })
+        void this.options.runtime.fail(id, { state: 'blocked', code, message })
       } else if (state === 'ready' || state === 'awaiting-approval') {
         this.#move(id, 'cancelled')
-        void this.options.runtime.fail(id, {
-          state: 'cancelled',
-          code: 'cancelled',
-          message: 'run 已取消',
-        })
+        void this.options.runtime.fail(id, { state: 'cancelled', code, message })
       }
     }
     for (const abort of this.#aborts.values()) abort.abort()
@@ -773,6 +778,7 @@ export class Scheduler {
     this.#move(id, state)
     await this.options.runtime.fail(id, { state, code, message })
     this.#blockDependents(id)
+    if (this.options.graph.onFailure === 'abort') this.#abortRun()
   }
 
   #blockDependents(failed: NodeId): void {
