@@ -64,12 +64,10 @@
 | `nodes[].needs` | array | 否 |  | structure/needs | 依赖；有 parent 时必须含 parent |
 | `nodes[].needs[]` | slug | 否 |  | structure/needs | 节点 id |
 | `nodes[].gate` | object | 否 |  | edge/node | 闸门 |
-| `nodes[].gate.kind` | string | 是 | human / assert / budget | edge/node | human 问人，assert 跑命令，budget 卡预算 |
+| `nodes[].gate.kind` | string | 是 | human / assert | edge/node | human 问人，assert 跑命令（原本的 budget 闸门没有实现，已删；预算用 budget.* 字段） |
 | `nodes[].gate.summary` | text | 是 |  | edge/node | 给看的人一句说明（kind: human 时必填） |
 | `nodes[].gate.command` | string | 是 |  | edge/node | 断言命令（kind: assert 时必填） |
 | `nodes[].gate.timeoutMs` | positive-int | 否 |  | 透传（闸门运行期统一超时，命令级超时未接） | 命令超时 |
-| `nodes[].gate.tokens` | positive-int | 否 |  | schema/type | token 门槛 |
-| `nodes[].gate.wallMs` | positive-int | 否 |  | schema/type | 墙钟门槛 |
 | `nodes[].budget` | object | 否 |  | contract/budget | 节点级预算，覆盖图级 |
 | `nodes[].budget.tokens` | positive-int | 否 |  | contract/budget | token 上限；一轮结束才拿到用量，只能事后判死 |
 | `nodes[].budget.wallMs` | positive-int | 否 |  | contract/budget | 墙钟上限，到点硬 cancel |

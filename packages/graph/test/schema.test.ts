@@ -65,8 +65,6 @@ nodes:
       kind: human
       summary: 看一眼
       timeoutMs: 1000
-      tokens: 10
-      wallMs: 10
     outputs:
       - path: summary.md
         mediaType: text/markdown

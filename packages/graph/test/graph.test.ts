@@ -144,6 +144,33 @@ nodes:
     expect(codes('valid.yaml').findings.some((f) => f.code === 'needs-cycle')).toBe(false)
   })
 
+  it('空转的 budget 闸门已删：gate.kind: budget 报 bad-enum，gate.tokens 报 unknown-field', () => {
+    const text = `id: gb
+version: 1
+schemaVersion: 1
+defaultModel: deep/m
+title: 空转闸门
+trigger: { kind: manual }
+concurrency: { maxConcurrentSessions: 1, sharedLevel: serial }
+onFailure: abort
+budget: { tokens: 1000, wallMs: 1000, diskBytes: 100000 }
+nodes:
+  - id: a
+    kind: agent
+    executor: opencode-acp
+    gate: { kind: budget, tokens: 10 }
+    outputs: [{ path: summary.md, mediaType: text/markdown }]
+    contract: { objective: 写, format: markdown, boundaries: [别编] }
+`
+    const findings = lint(text, '/tmp/budget-gate.yaml').findings
+    expect(findings.some((f) => f.code === 'bad-enum' && f.path === 'nodes[0].gate.kind')).toBe(
+      true,
+    )
+    expect(
+      findings.some((f) => f.code === 'unknown-field' && f.path === 'nodes[0].gate.tokens'),
+    ).toBe(true)
+  })
+
   it('包超限：报 too-many-bytes 并带估算 detail', () => {
     const { findings } = codes('over-pack.yaml')
     const hit = findings.find((f) => f.code === 'too-many-bytes')

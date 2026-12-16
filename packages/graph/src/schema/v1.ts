@@ -137,7 +137,7 @@ const NODE_BUDGET_FIELDS: readonly FieldSpec[] = BUDGET_FIELDS.map((item) => ({
 export const TRIGGER_KINDS = ['manual', 'cron', 'at', 'watch', 'webhook', 'event'] as const
 export const NODE_KINDS = ['agent', 'tool', 'join'] as const
 export const ON_FAILURES = ['abort', 'keep-work', 'notify'] as const
-export const GATE_KINDS = ['human', 'assert', 'budget'] as const
+export const GATE_KINDS = ['human', 'assert'] as const
 export const FROM_KINDS = ['graph', 'node'] as const
 export const RETRY_BACKOFFS = ['fixed', 'exp'] as const
 export const SHARED_LEVELS = ['serial', 'parallel'] as const
@@ -506,7 +506,7 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
             required: true,
             enum: GATE_KINDS,
             owner: 'edge/node',
-            doc: 'human 问人，assert 跑命令，budget 卡预算',
+            doc: 'human 问人，assert 跑命令（原本的 budget 闸门没有实现，已删；预算用 budget.* 字段）',
           }),
           f({
             name: 'summary',
@@ -531,8 +531,6 @@ export const GRAPH_FIELDS: readonly FieldSpec[] = [
             why: '闸门运行期统一超时，命令级超时未接',
             doc: '命令超时',
           }),
-          f({ name: 'tokens', kind: 'positive-int', owner: 'schema/type', doc: 'token 门槛' }),
-          f({ name: 'wallMs', kind: 'positive-int', owner: 'schema/type', doc: '墙钟门槛' }),
         ]),
         obj('budget', '节点级预算，覆盖图级', 'contract/budget', NODE_BUDGET_FIELDS),
         obj('retry', '失败重试', 'contract/retry', [
