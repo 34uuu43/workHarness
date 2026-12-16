@@ -84,7 +84,6 @@ export interface OutputSpec {
 export type Gate =
   | { readonly kind: 'human'; readonly summary: string }
   | { readonly kind: 'assert'; readonly command: string; readonly timeoutMs?: number }
-  | { readonly kind: 'budget'; readonly tokens?: number; readonly wallMs?: number }
 
 export type OnFailure = 'abort' | 'keep-work' | 'notify'
 

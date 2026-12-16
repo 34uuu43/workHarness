@@ -239,7 +239,7 @@ function shape(ctx: Ctx, index: number, node: Record<string, unknown>, known: Kn
           'assert 闸门必须有 command',
         )
       }
-    } else if (gateKind !== 'budget') {
+    } else {
       ctx.report(
         'edge/node',
         'error',
